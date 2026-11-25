@@ -92,7 +92,7 @@ The groups below match the registry's sections. The [registry docs](https://regi
 
 ## Security tips
 
-- Keep the client secret out of version control and in a secrets manager.
+- Keep the client secret in a secrets manager. Never commit the client secret to version control.
 - Store Terraform state in an encrypted remote backend with restricted access. Some resources, such as `sigma_api_credential` and `sigma_connection`, store sensitive values in state.
 - Use a dedicated API credential for Terraform, and rotate it regularly.
 

@@ -14,7 +14,7 @@ covers authentication, installation, and a first working configuration.
 > identity & access, connections & integrations, workspaces & content, organization
 > settings, and tenants & deployment. See the [provider docs](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs) and
 > the [README](https://github.com/sigmacomputing/terraform-provider-sigma#readme) for the full list and per-resource lifecycle notes.
-> For Sigma-side setup steps, see [Get started with the Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider) in the Sigma documentation.
+> For more details, see [Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider) in the Sigma documentation.
 
 ---
 
