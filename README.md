@@ -76,7 +76,7 @@ Keep the client secret out of version control. Pass it with `TF_VAR_sigma_client
 
 One provider block targets one organization. To manage several organizations, such as for Sigma Tenants, use [provider aliases](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations). To bring existing Sigma objects under Terraform, see the **Import** section on each resource page in the [registry docs](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs).
 
-For authentication options, air-gapped installation, importing, and troubleshooting, see [Get started with the Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider) in the Sigma documentation. The [`examples/`](examples/) directory has one configuration for each resource and data source.
+For authentication options, air-gapped installation, importing, how resources behave when you change or destroy them, and troubleshooting, see the [Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider) documentation. Review [resource behavior](https://help.sigmacomputing.com/docs/use-the-sigma-terraform-provider#understand-resource-behavior) before you apply changes to a production organization. The [`examples/`](examples/) directory has one configuration for each resource and data source.
 
 ## What you can manage
 
@@ -90,38 +90,21 @@ The groups below match the registry's sections. The [registry docs](https://regi
 | **Organization** | `sigma_organization_settings`, `sigma_smtp_settings`, `sigma_allowed_ip`, `sigma_saml_service_provider_certificate` | `sigma_allowed_ips`, `sigma_saml_service_providers` |
 | **Tenants & Deployment** | `sigma_tenant`, `sigma_tenant_deployment_capability`, `sigma_deployment_policy`, `sigma_deployment_policy_file`, `sigma_deployment_policy_tenant` | `sigma_deployment_policy_tenants` |
 
-## Behavior to know before you apply
+## Security tips
 
-Each resource page in the registry docs describes its lifecycle. These behaviors have the biggest impact on a production organization:
+- Keep the client secret out of version control and in a secrets manager.
+- Store Terraform state in an encrypted remote backend with restricted access. Some resources, such as `sigma_api_credential` and `sigma_connection`, store sensitive values in state.
+- Use a dedicated API credential for Terraform, and rotate it regularly.
 
-- **`sigma_member`:** creating a member sends an email invitation unless you set `send_invite = false`. Destroying a member deactivates the member. It doesn't delete the member, and the email address stays reserved.
-- **`sigma_workspace`:** destroying a workspace permanently deletes it and everything in it. Sigma can't recover a deleted workspace.
-- **`sigma_connection`:** `details_json` is write-only because Sigma doesn't return credentials. After an import, the next plan proposes an update unless you add `lifecycle { ignore_changes = [details_json] }`. Destroying a connection breaks content that uses it.
-- **`sigma_account_type`:** changing `permissions` updates the account type in place. Sigma has no endpoint to change a name or description, so renaming creates a new account type, moves its members, and deletes the old one (the ID changes, and references such as SSO or SCIM role mappings don't follow). Changing only `description` replaces the account type.
-- **`sigma_api_credential`:** Sigma returns `client_secret` only once, at creation. The only copy is in your state. Destroying the resource revokes the credential immediately.
-- **`sigma_workspace_grant`:** the `permission` value is the API value, not the label in Sigma. `view` is Can view, `explore` is Can explore, `organize` is Can contribute, and `edit` is Can manage.
-
-## Data handling and state security
-
-- **Where it runs.** The provider runs wherever you run Terraform, on a laptop or in CI. Sigma doesn't host or operate it.
-- **What it connects to.** It calls only the Sigma API host in `base_url`, over HTTPS, and refuses redirects to other hosts. It has no telemetry.
-- **What it reads.** It reads configuration and metadata for the objects you manage or look up, such as member names and emails, teams, account types, connection settings, workspace and folder names, grants, and user attribute values. It doesn't read data in your workbooks, data models, or connected warehouses, and it doesn't query any warehouse.
-- **What lands in state.** Some values are stored in your Terraform state by design:
-  - `sigma_api_credential.client_secret`
-  - `sigma_connection.details_json` (warehouse credentials you supply)
-  - `sigma_api_connector_credential.credential_json`
-  - `sigma_smtp_settings.password`
-  - `sigma_user_attribute.default_value` and the `sigma_user_attribute_*_assignment` values
-
-Use an encrypted remote backend with restricted access, such as S3 with KMS, HCP Terraform, Azure Blob Storage, or GCS with customer-managed keys. Local state files aren't suitable for configurations that handle real credentials. Use a dedicated API credential, rotate it regularly, and treat `TF_LOG` output as sensitive even though known secret fields are masked.
+For more information, see [Use the Sigma Terraform provider](https://help.sigmacomputing.com/docs/use-the-sigma-terraform-provider#protect-sensitive-values-in-state) in the Sigma documentation.
 
 ## Support
 
-Report bugs and request features in [GitHub issues](https://github.com/sigmacomputing/terraform-provider-sigma/issues). For questions about Sigma itself, see the [Sigma help center](https://help.sigmacomputing.com).
+Report bugs and request features in [GitHub issues](https://github.com/sigmacomputing/terraform-provider-sigma/issues). For questions about Sigma itself, see the [Sigma documentation](https://help.sigmacomputing.com).
 
 To build the provider, run tests, or contribute a change, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License and legal notices
+## License and Legal Notices
 
 Sigma Terraform Provider<br>
 Copyright 2026 Sigma Computing, Inc.
