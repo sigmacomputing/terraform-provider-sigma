@@ -1,0 +1,49 @@
+---
+page_title: "Sigma Provider"
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# Sigma Provider
+
+{{ .Description | trimspace }}
+
+Use the Sigma provider to manage identity and access, warehouse connections and grants, workspaces and content, organization settings, and tenants as code. The provider calls Sigma's [REST API](https://help.sigmacomputing.com/reference). For setup steps in the Sigma help center, see [Get started with the Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider).
+
+~> **Pre-1.0 provider.** Resources and attributes can change between minor versions. Pin a minor version (`~> 0.16`) and read the [changelog](https://github.com/sigmacomputing/terraform-provider-sigma/blob/main/CHANGELOG.md) before you upgrade.
+
+## Example usage
+
+{{ tffile "examples/provider/provider.tf" }}
+
+## Authentication
+
+The provider authenticates with Sigma's OAuth2 client-credentials flow. Create an API client ID and secret in Sigma under **Administration** > **Developer Access**. The credentials act with the account type of the user who creates them, so most resources require credentials created by an **Admin**.
+
+Set each value in the provider block or with an environment variable. A value in the provider block takes precedence.
+
+| Argument | Environment variable | Required |
+|---|---|---|
+| `client_id` | `SIGMA_CLIENT_ID` | Yes |
+| `client_secret` | `SIGMA_CLIENT_SECRET` | Yes |
+| `base_url` | `SIGMA_BASE_URL` | No |
+
+Keep the client secret out of version control. Pass it with `TF_VAR_sigma_client_secret` or `SIGMA_CLIENT_SECRET`, or read it from your secrets manager.
+
+## Base URL
+
+`base_url` defaults to `https://api.sigmacomputing.com`. Set it to the API base URL for your organization's cloud and region. Find it in Sigma under **Administration** > **Developer Access**, or see [Get started with the Sigma REST API](https://help.sigmacomputing.com/reference/get-started-sigma-api). For example, `https://aws-api.sigmacomputing.com`.
+
+One provider block targets one organization. To manage more than one organization, define [provider aliases](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations).
+
+The provider sends requests only to the host in `base_url`, over HTTPS, and refuses redirects to other hosts.
+
+## Rate limits
+
+If Sigma responds with `429 Too Many Requests`, the provider waits and retries, honoring the `Retry-After` header for up to one minute. If the wait is longer, the request fails. The provider also retries `502` and `503` responses, and `500` and `504` responses for requests other than `POST`, with exponential backoff. If you manage many resources, reduce load with `terraform apply -parallelism=<n>`.
+
+## State and sensitive values
+
+Some resources store sensitive values in Terraform state, such as `sigma_api_credential.client_secret`, `sigma_connection.details_json`, `sigma_api_connector_credential.credential_json`, `sigma_smtp_settings.password`, and user attribute values. Use an encrypted remote backend with restricted access.
+
+{{ .SchemaMarkdown | trimspace }}
