@@ -5,10 +5,10 @@
 [![Terraform Registry](https://img.shields.io/badge/registry-sigmacomputing%2Fsigma-623CE4)](https://registry.terraform.io/providers/sigmacomputing/sigma/latest)
 [![License](https://img.shields.io/github/license/sigmacomputing/terraform-provider-sigma)](LICENSE)
 
-The Sigma provider for [Terraform](https://www.terraform.io) manages a [Sigma](https://www.sigmacomputing.com) organization as code through Sigma's [REST API](https://help.sigmacomputing.com/reference): members, teams and account types, warehouse connections and grants, workspaces and folders, user attributes, tenants, organization settings, and more.
+The Sigma provider for [Terraform](https://www.terraform.io) manages a [Sigma](https://www.sigmacomputing.com) organization as code through Sigma's [REST API](https://help.sigmacomputing.com/reference): users, teams and account types, warehouse connections and grants, workspaces and folders, user attributes, tenants, organization settings, and more.
 
 Documentation:
-[Sigma help center](https://help.sigmacomputing.com/docs/terraform-provider)
+[Sigma documentation](https://help.sigmacomputing.com/docs/terraform-provider)
 | [Registry reference](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs)
 | [Changelog](CHANGELOG.md)
 | [Contributing](CONTRIBUTING.md)
@@ -20,15 +20,17 @@ Documentation:
 
 ## Requirements
 
-The provider is free to download and use. To use it, you need a Sigma subscription and API credentials for your organization:
+The provider is free to download and use. To use it, you need the following:
 
 - [Terraform](https://developer.hashicorp.com/terraform/install) 1.0 or later. Importing with `import` blocks requires 1.5 or later.
-- A Sigma organization and an **API client ID and secret**, created under **Administration** > **Developer Access**. The credentials act with the account type of the user who creates them, so most resources require an **Admin**.
-- Your organization's **API base URL**, shown on the same page. It depends on your cloud and region, for example `https://aws-api.sigmacomputing.com`.
+- A Sigma organization and an **API client ID and secret**, created under **Administration** > **Developer Access**. Most resources require the credentials be assigned to a user with an **Admin** account type.
+- Your organization's **API base URL**, also available at **Administration** > **Developer Access**. The URL depends on your cloud and region, for example `https://aws-api.sigmacomputing.com`.
 
 Release binaries are built for Linux, macOS, and Windows on `amd64` and `arm64`, plus `386` for Linux and Windows.
 
 ## Quickstart
+
+Quickly get started using the Sigma Terraform provider:
 
 ```hcl
 terraform {
@@ -55,7 +57,7 @@ resource "sigma_member" "jane" {
   email       = "jane@example.com"
   first_name  = "Jane"
   last_name   = "Doe"
-  member_type = "build" # Sigma stores the "Creator" account type as "build"
+  member_type = "build"
 }
 
 resource "sigma_team_membership" "jane_analytics" {
@@ -72,13 +74,13 @@ terraform apply  # create the resources
 
 Keep the client secret out of version control. Pass it with `TF_VAR_sigma_client_secret` or `SIGMA_CLIENT_SECRET`, or read it from your secrets manager.
 
-One provider block targets one organization. To manage several, use [provider aliases](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations). To bring existing Sigma objects under Terraform, see the **Import** section on each resource page in the [registry docs](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs).
+One provider block targets one organization. To manage several organizations, such as for Sigma Tenants, use [provider aliases](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations). To bring existing Sigma objects under Terraform, see the **Import** section on each resource page in the [registry docs](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs).
 
-For authentication options, air-gapped installation, importing, and troubleshooting, see [Get started with the Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider) in the Sigma help center. The [`examples/`](examples/) directory has one configuration for each resource and data source.
+For authentication options, air-gapped installation, importing, and troubleshooting, see [Get started with the Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider) in the Sigma documentation. The [`examples/`](examples/) directory has one configuration for each resource and data source.
 
 ## What you can manage
 
-The groups below match the registry's sections. The [registry docs](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs) have the full reference.
+The groups below match the registry's sections. The [registry docs](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs) contain the full reference.
 
 | Area | Resources | Data sources |
 |---|---|---|
