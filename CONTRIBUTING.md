@@ -13,7 +13,20 @@ make build      # compile
 make install    # build and install into ~/.terraform.d/plugins
 ```
 
-To run a local build against a config, see [Local development](README.md#local-development).
+### Run a local build
+
+Add this to `~/.terraformrc` to use the build you installed:
+
+```hcl
+provider_installation {
+  dev_overrides {
+    "sigmacomputing/sigma" = "~/.terraform.d/plugins/registry.terraform.io/sigmacomputing/sigma/0.0.1/<os>_<arch>"
+  }
+  direct {}
+}
+```
+
+Then run `terraform plan` against a configuration in `examples/`.
 
 ## Checks
 
@@ -25,15 +38,43 @@ make lint        # gofmt, go vet, staticcheck, errcheck
 make docs-check  # regenerates docs and fails if anything under docs/ changed
 ```
 
+### Acceptance tests
+
 Acceptance tests call the real Sigma API and create and delete objects. Run them
-only against a test organization:
+only against a sandbox organization:
 
 ```bash
 export SIGMA_CLIENT_ID=... SIGMA_CLIENT_SECRET=... SIGMA_BASE_URL=...
 make acctest
 ```
 
-See [Acceptance tests](README.md#acceptance-tests) for the warehouse-dependent tests.
+Tests that need a warehouse are skipped unless you provide a throwaway Snowflake
+service account, a scratch table, and a matching Sigma connection. The script
+needs a `snow` CLI connection with admin rights on a **test** Snowflake account:
+
+```bash
+export SNOW_CONN=<snow CLI connection name> SF_ACCOUNT=<org>-<account>
+eval "$(./scripts/snowflake-test-sa.sh bootstrap)"   # sets SIGMA_TEST_* variables
+make acctest
+./scripts/snowflake-test-sa.sh teardown              # drops everything when done
+```
+
+Some tests are skipped because they need features or fixtures that aren't
+scriptable: `data.sigma_connection_table_columns` (needs a catalog-synced table
+ID), `sigma_tenant` (needs multitenancy), `sigma_allowed_ip`, and
+`sigma_shared_template_acceptance` (needs a cross-organization share). Run
+`go test -v ./internal/services/... 2>&1 | grep SKIP` to see the current list.
+
+### Architecture
+
+- Built on `terraform-plugin-framework`, not SDKv2.
+- Authentication uses the OAuth2 client-credentials flow
+  (`golang.org/x/oauth2/clientcredentials`), with one shared token source for
+  all resources.
+- `hashicorp/go-retryablehttp` retries 429, 502, and 503 responses, and 500 and 504 responses for
+  requests other than POST, with jittered exponential backoff. It honors
+  `Retry-After` for up to a minute.
+- `internal/client` is the only package that touches `net/http`.
 
 ## Documentation
 
