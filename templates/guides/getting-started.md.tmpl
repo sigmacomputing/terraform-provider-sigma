@@ -14,7 +14,7 @@ covers authentication, installation, and a first working configuration.
 > identity & access, connections & integrations, workspaces & content, organization
 > settings, and tenants & deployment. See the [provider docs](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs) and
 > the [README](https://github.com/sigmacomputing/terraform-provider-sigma#readme) for the full list and per-resource lifecycle notes.
-> For Sigma-side setup steps, see [Get started with the Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider) in the Sigma help center.
+> For Sigma-side setup steps, see [Get started with the Sigma Terraform provider](https://help.sigmacomputing.com/docs/terraform-provider) in the Sigma documentation.
 
 ---
 
@@ -130,11 +130,11 @@ See [`examples/`](https://github.com/sigmacomputing/terraform-provider-sigma/tre
   `sigma_connection.details_json`, `sigma_api_connector_credential.credential_json`,
   `sigma_smtp_settings.password` and user-attribute values land in state. Use a
   remote backend with encryption (HCP Terraform, or S3 + KMS) and restrict access.
-  See the README "Data handling and state security" section.
+  See [Use the Sigma Terraform provider](https://help.sigmacomputing.com/docs/use-the-sigma-terraform-provider#protect-sensitive-values-in-state) in the Sigma documentation.
 - **Lifecycle quirks.** Some resources are create-only / replace-on-change
   (e.g. grants, `sigma_account_type`, `sigma_shared_template_acceptance`). Opaque-JSON
   fields (`details_json`, `params_json`, `config_json`, `credential_json`) have no drift
-  detection. Read the README "Behavior to know before you apply" before relying on in-place updates.
+  detection. Read [resource behavior](https://help.sigmacomputing.com/docs/use-the-sigma-terraform-provider#understand-resource-behavior) in the Sigma documentation before relying on in-place updates.
 - **Regions.** One provider block targets one region via `base_url`. Use multiple
   aliased provider blocks to manage more than one Sigma region from one config.
 - **Support.** Open an issue in the provider's GitHub repository.
