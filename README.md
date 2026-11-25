@@ -95,7 +95,7 @@ Each resource page in the registry docs describes its lifecycle. These behaviors
 - **`sigma_member`:** creating a member sends an email invitation unless you set `send_invite = false`. Destroying a member deactivates the member. It doesn't delete the member, and the email address stays reserved.
 - **`sigma_workspace`:** destroying a workspace permanently deletes it and everything in it. Sigma can't recover a deleted workspace.
 - **`sigma_connection`:** `details_json` is write-only because Sigma doesn't return credentials. After an import, the next plan proposes an update unless you add `lifecycle { ignore_changes = [details_json] }`. Destroying a connection breaks content that uses it.
-- **`sigma_account_type`:** changing `name`, `description`, or `permissions` replaces the account type, because the API has no update operation.
+- **`sigma_account_type`:** changing `permissions` updates the account type in place. Sigma has no endpoint to change a name or description, so renaming creates a new account type, moves its members, and deletes the old one (the ID changes, and references such as SSO or SCIM role mappings don't follow). Changing only `description` replaces the account type.
 - **`sigma_api_credential`:** Sigma returns `client_secret` only once, at creation. The only copy is in your state. Destroying the resource revokes the credential immediately.
 - **`sigma_workspace_grant`:** the `permission` value is the API value, not the label in Sigma. `view` is Can view, `explore` is Can explore, `organize` is Can contribute, and `edit` is Can manage.
 
