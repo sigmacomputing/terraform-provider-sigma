@@ -14,7 +14,7 @@ build:
 	go build -o $(BINARY)
 
 # Installs the provider into the local plugin cache for use with `dev_overrides`
-# in ~/.terraformrc. See the README "Local development" section.
+# in ~/.terraformrc. See CONTRIBUTING.md, "Run a local build".
 install: build
 	mkdir -p ~/.terraform.d/plugins/$(HOSTNAME)/$(NAMESPACE)/$(NAME)/$(VERSION)/$(OS_ARCH)
 	mv $(BINARY) ~/.terraform.d/plugins/$(HOSTNAME)/$(NAMESPACE)/$(NAME)/$(VERSION)/$(OS_ARCH)/

@@ -70,7 +70,7 @@ type providerModel struct {
 
 func (p *SigmaProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manage a Sigma Computing organization as code: members, teams, connections, user attributes, account types, and API credentials.",
+		Description: "Manage a Sigma organization as code: members, teams and account types, warehouse connections and grants, workspaces and folders, user attributes, tenants, organization settings, and more.",
 		Attributes: map[string]schema.Attribute{
 			"base_url": schema.StringAttribute{
 				Optional:    true,
@@ -83,7 +83,7 @@ func (p *SigmaProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp
 			"client_secret": schema.StringAttribute{
 				Optional:    true,
 				Sensitive:   true,
-				Description: "OAuth2 client secret. Falls back to SIGMA_CLIENT_SECRET. Never written to state or logs.",
+				Description: "OAuth2 client secret. Falls back to SIGMA_CLIENT_SECRET. The provider never logs this value, and provider configuration isn't stored in state.",
 			},
 		},
 	}
