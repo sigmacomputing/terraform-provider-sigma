@@ -53,6 +53,30 @@ func TestAccTeamMembership_basic(t *testing.T) {
 	})
 }
 
+// TestAccTeamMembership_createAdmin covers granting team admin at create time.
+func TestAccTeamMembership_createAdmin(t *testing.T) {
+	teamName := acctest.AccRandName("team")
+	email := acctest.AccRandName("member") + "@example.invalid"
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.PreCheck(t) },
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccTeamMembershipConfig(teamName, email, "is_team_admin = true"),
+				Check:  resource.TestCheckResourceAttr("sigma_team_membership.test", "is_team_admin", "true"),
+			},
+			{
+				// Removing the attribute leaves admin status alone.
+				Config: testAccTeamMembershipConfig(teamName, email, ""),
+				Check:  resource.TestCheckResourceAttr("sigma_team_membership.test", "is_team_admin", "true"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
+}
+
 func testAccTeamMembershipConfig(teamName, email, extra string) string {
 	return fmt.Sprintf(`
 resource "sigma_team" "parent" {

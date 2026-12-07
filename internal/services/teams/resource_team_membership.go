@@ -58,7 +58,7 @@ func (r *teamMembershipResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"is_team_admin": schema.BoolAttribute{
 				Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
-				Description:   "Whether the member is a team admin. When unset, the provider reports the current status and leaves it alone.",
+				Description:   "Whether the member is a team admin. When unset, the provider reports the current status and leaves it alone, so removing the attribute does not revoke admin; set it to `false` to revoke.",
 			},
 		},
 	}
@@ -91,15 +91,22 @@ func (r *teamMembershipResource) Create(ctx context.Context, req resource.Create
 	}
 	r.c.InvalidateTeamRoster(teamID)
 	plan.ID = types.StringValue(teamID + ":" + memberID)
-	if plan.IsAdmin.ValueBool() {
-		if err := r.setAdmin(ctx, teamID, memberID, true); err != nil {
-			resp.Diagnostics.AddError("Make team admin failed", err.Error())
-			return
-		}
+	roster, err := r.roster(ctx, teamID)
+	if err != nil {
+		resp.Diagnostics.AddError("List team members failed", err.Error())
+		return
 	}
-	if plan.IsAdmin.IsUnknown() {
-		plan.IsAdmin = types.BoolValue(false) // a newly added member isn't an admin
+	want := plan.IsAdmin
+	plan.IsAdmin = types.BoolValue(roster[memberID])       // already on the team: may already be an admin
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...) // track the member even if the admin change fails
+	if want.IsUnknown() || want.Equal(plan.IsAdmin) || resp.Diagnostics.HasError() {
+		return
 	}
+	if err := r.setAdmin(ctx, teamID, memberID, want.ValueBool()); err != nil {
+		resp.Diagnostics.AddError("Update team admin failed", err.Error())
+		return
+	}
+	plan.IsAdmin = want
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -115,17 +122,7 @@ func (r *teamMembershipResource) Read(ctx context.Context, req resource.ReadRequ
 	// filtered. The list is memoized per team for this run (see
 	// client.TeamRoster) so N memberships on one team cost a single roster
 	// list, not N — the fix for issue #24's O(N²) blow-up.
-	roster, err := r.c.TeamRoster(teamID, func() (map[string]bool, error) {
-		members, lerr := client.ListAllPaged[teamMember](ctx, r.c, "/v2/teams/"+client.EscapeID(teamID)+"/members", url.Values{})
-		if lerr != nil {
-			return nil, lerr
-		}
-		admins := make(map[string]bool, len(members))
-		for _, m := range members {
-			admins[m.UserID] = m.IsTeamAdmin
-		}
-		return admins, nil
-	})
+	roster, err := r.roster(ctx, teamID)
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -175,6 +172,21 @@ func (r *teamMembershipResource) Delete(ctx context.Context, req resource.Delete
 		return
 	}
 	r.c.InvalidateTeamRoster(teamID)
+}
+
+// roster maps each member of the team to whether they're a team admin (memoized per run).
+func (r *teamMembershipResource) roster(ctx context.Context, teamID string) (map[string]bool, error) {
+	return r.c.TeamRoster(teamID, func() (map[string]bool, error) {
+		members, err := client.ListAllPaged[teamMember](ctx, r.c, "/v2/teams/"+client.EscapeID(teamID)+"/members", url.Values{})
+		if err != nil {
+			return nil, err
+		}
+		admins := make(map[string]bool, len(members))
+		for _, m := range members {
+			admins[m.UserID] = m.IsTeamAdmin
+		}
+		return admins, nil
+	})
 }
 
 // setAdmin grants or revokes team admin status for one member.
