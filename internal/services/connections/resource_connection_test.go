@@ -3,6 +3,7 @@ package connections_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -62,8 +63,58 @@ func TestAccConnection_basic(t *testing.T) {
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"details_json"}, // write-only
 			},
+			{
+				// Under ignore_changes a rename goes through PATCH; the changed details must not be sent.
+				Config: testAccConnectionIgnoredConfig(name+"-r2", account, user, privateKey, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("sigma_connection.test", "name", name+"-r2"),
+					testAccCheckWarehouseNot(t, "TF_ACC_NOT_SENT"),
+					testAccCheckPoolConfigured(t, true),
+				),
+			},
+			{
+				// A setting change needs PUT, which would re-send stale details: it must fail.
+				Config:      testAccConnectionIgnoredConfig(name+"-r2", account, user, privateKey, "\n  timeout_secs = 300"),
+				ExpectError: regexp.MustCompile(`details_json is in ignore_changes`),
+			},
 		},
 	})
+}
+
+func testAccConnectionIgnoredConfig(name, account, user, privateKey, extra string) string {
+	return fmt.Sprintf(`
+resource "sigma_connection" "test" {
+  name = %q%s
+  details_json = jsonencode({
+    type       = "snowflake"
+    authType   = "key-pair"
+    account    = %q
+    user       = %q
+    privateKey = %q
+    warehouse  = "TF_ACC_NOT_SENT"
+  })
+  lifecycle {
+    ignore_changes = [details_json]
+  }
+}
+`, name, extra, account, user, privateKey)
+}
+
+// testAccCheckWarehouseNot asserts Sigma's stored details don't carry the given warehouse.
+func testAccCheckWarehouseNot(t *testing.T, warehouse string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		id := s.RootModule().Resources["sigma_connection.test"].Primary.ID
+		var got struct {
+			Details map[string]any `json:"details"`
+		}
+		if err := acctest.NewClient(t).Do(context.Background(), "GET", "/v2/connections/"+id, nil, &got); err != nil {
+			return err
+		}
+		if got.Details["warehouse"] == warehouse {
+			return fmt.Errorf("details were re-sent: warehouse = %v", got.Details["warehouse"])
+		}
+		return nil
+	}
 }
 
 func testAccConnectionConfig(name, account, user, privateKey, extra string) string {
