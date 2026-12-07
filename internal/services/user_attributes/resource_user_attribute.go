@@ -1,6 +1,6 @@
 // Package user_attributes implements sigma_user_attribute and the team/user
-// assignment resources. Sigma's API has no PATCH for the user attribute
-// itself — name/description/defaultValue changes trigger replace.
+// assignment resources. Name, description and default value update in place
+// via PATCH /v2/user-attributes/{id}.
 package user_attributes
 
 import (
@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -50,23 +51,22 @@ func (r *uaResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *r
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"name": schema.StringAttribute{
-				Required:      true,
-				Description:   "Attribute name. Used by Sigma when querying datasets and applying RLS rules.",
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Required:    true,
+				Description: "Attribute name. Used by Sigma when querying datasets and applying RLS rules.",
 			},
 			"description": schema.StringAttribute{
-				Optional:      true,
-				Computed:      true,
-				Description:   "Human-readable description.",
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Optional:    true,
+				Computed:    true,
+				Default:     stringdefault.StaticString(""),
+				Description: "Human-readable description. Removing it clears the description in Sigma.",
 			},
 			"default_value": schema.StringAttribute{
-				Optional:      true,
-				Sensitive:     true,
-				Description:   "Default string value applied when neither team nor user assignment matches. Marked Sensitive because UA values commonly carry tenant IDs, region scopes, or PII-adjacent identifiers used for row-level security.",
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Optional:    true,
+				Sensitive:   true,
+				Description: "Default string value applied when neither team nor user assignment matches. Marked Sensitive because UA values commonly carry tenant IDs, region scopes, or PII-adjacent identifiers used for row-level security.",
 			},
-			"created_at": schema.StringAttribute{Computed: true},
+			"created_at": schema.StringAttribute{Computed: true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"updated_at": schema.StringAttribute{Computed: true},
 		},
 	}
@@ -127,8 +127,27 @@ func (r *uaResource) Read(ctx context.Context, req resource.ReadRequest, resp *r
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *uaResource) Update(_ context.Context, _ resource.UpdateRequest, _ *resource.UpdateResponse) {
-	// All mutable attrs are RequiresReplace.
+func (r *uaResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, state uaModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	id := client.EscapeID(state.ID.ValueString())
+	if patch := buildPatch(plan, state); len(patch) > 0 {
+		if err := r.c.Do(ctx, "PATCH", "/v2/user-attributes/"+id, patch, nil); err != nil {
+			resp.Diagnostics.AddError("Update user attribute failed", err.Error())
+			return
+		}
+	}
+	var got userAttribute
+	if err := r.c.Do(ctx, "GET", "/v2/user-attributes/"+id, nil, &got); err != nil {
+		resp.Diagnostics.AddError("Re-read after update failed", err.Error())
+		return
+	}
+	uaToState(&got, &plan)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 func (r *uaResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -161,4 +180,23 @@ func uaToState(u *userAttribute, dst *uaModel) {
 	}
 	dst.CreatedAt = types.StringValue(u.CreatedAt.Format("2006-01-02T15:04:05Z07:00"))
 	dst.UpdatedAt = types.StringValue(u.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"))
+}
+
+// buildPatch sends only changed fields; a removed default_value is sent as null to clear it.
+func buildPatch(plan, state uaModel) map[string]any {
+	patch := map[string]any{}
+	if !plan.Name.Equal(state.Name) {
+		patch["userAttributeName"] = plan.Name.ValueString()
+	}
+	if !plan.Description.IsUnknown() && !plan.Description.Equal(state.Description) {
+		patch["description"] = plan.Description.ValueString()
+	}
+	if !plan.DefaultValue.Equal(state.DefaultValue) {
+		if plan.DefaultValue.IsNull() {
+			patch["defaultValue"] = nil
+		} else {
+			patch["defaultValue"] = defaultValue{Val: plan.DefaultValue.ValueString(), Type: "string"}
+		}
+	}
+	return patch
 }
