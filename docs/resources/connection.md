@@ -55,9 +55,14 @@ resource "sigma_connection" "warehouse" {
     role      = "SIGMA_ROLE"
   })
 
-  # If you ever `terraform import` this resource, uncomment the lifecycle
-  # block below — Sigma's GET strips credentials, so the next plan would
-  # otherwise propose a re-PATCH of details_json.
+  # Optional settings; unset ones keep Sigma's current values.
+  # timeout_secs       = 600
+  # schedule_pool_size = 10
+
+  # Sigma's GET strips credentials, so after `terraform import` the next plan
+  # re-sends details_json from your config. To manage only the name and grants
+  # of a connection whose credentials you don't hold, uncomment the block
+  # below: renames still work, but settings changes fail.
   # lifecycle {
   #   ignore_changes = [details_json]
   # }

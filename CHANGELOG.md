@@ -6,6 +6,14 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## v0.17.0
+
+### Upgrade notes
+
+- `sigma_connection`: a rename sends only the name. Changing `details_json` or a setting re-sends the full `details_json`, including credentials, so keep them current in your configuration. With `ignore_changes = [details_json]` (for example, on imported connections), renames work but settings changes fail.
+- `sigma_user_attribute`: an attribute with a description in Sigma but none in your configuration has it cleared on the next apply. Set `description` to keep it.
+- `sigma_team_membership`: `is_team_admin` defaults to the current status, so upgrading changes nothing. To revoke admin, set it to `false`; removing the attribute doesn't revoke it.
+
 ### Added
 
 - `sigma_tenant`: new computed `tenant_cloud_provider`, `tenant_region` and `tenant_api_url`, as reported by Sigma.
