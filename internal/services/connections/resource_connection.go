@@ -24,8 +24,9 @@
 //     `.snowflakecomputing.com` server-side, so pass the raw `<org>-<acct>`
 //     form, never the FQDN.
 //
-//   - Updates use PUT (PATCH is deprecated). PUT requires `name` and the
-//     full `details` on every call, so details_json must be in the plan.
+//   - Name-only changes use the deprecated PATCH, which never re-sends
+//     credentials. Details or settings changes use PUT, which needs the full
+//     `details`, so details_json must be in the plan.
 //
 //   - Verified types via real warehouses: snowflake, databricks, postgres,
 //     bigQuery, mysql. Redshift and alloydb verified protocol-compatibly via
@@ -39,6 +40,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -92,9 +95,9 @@ func (r *connectionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 
 **Credentials in ` + "`details_json`" + ` are write-only.** They are sent to Sigma on create/update but never read back — the API strips them from GET responses.
 
-**Updates re-send ` + "`details_json`" + `.** Sigma's update endpoint (PUT) replaces the connection's details, so every update sends ` + "`name`" + ` and the full ` + "`details_json`" + ` from your configuration, including credentials.
+**Details and settings changes re-send ` + "`details_json`" + `.** Sigma's update endpoint (PUT) replaces the connection's details, so changing ` + "`details_json`" + ` or a setting sends ` + "`name`" + ` and the full ` + "`details_json`" + ` from your configuration, including credentials. A rename alone sends only the new name.
 
-**Importing an existing connection:** ` + "`details_json`" + ` cannot be recovered from the server. After import, the next plan proposes setting ` + "`details_json`" + ` from your config, which re-sends the same details and is harmless. Don't suppress it with ` + "`ignore_changes`" + `: while ` + "`details_json`" + ` is ignored, updates fail rather than re-send stale details.
+**Importing an existing connection:** ` + "`details_json`" + ` cannot be recovered from the server. After import, the next plan proposes setting ` + "`details_json`" + ` from your config, which re-sends the same details and is harmless. To manage only the name and grants of a connection whose credentials you don't hold, set ` + "`lifecycle { ignore_changes = [details_json] }`" + `: renames still work. Changing a setting needs the full details, so while ` + "`details_json`" + ` is ignored it fails unless your configured ` + "`details_json`" + ` matches what Terraform last sent (never true after an import), rather than re-send stale details.
 
 **Other connection types and options:** ` + "`details_json`" + ` is forwarded as-is, so any type or option in Sigma's API works without a provider change, including ` + "`clickHouse`" + `, ` + "`sshTunnel`" + ` (` + "`{host, port}`" + `, for private networks), ` + "`tlsServerName`" + `, and ` + "`jwkSetId`" + ` with ` + "`useJwt = true`" + `.
 
@@ -207,33 +210,65 @@ func (r *connectionResource) Update(ctx context.Context, req resource.UpdateRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	id := client.EscapeID(state.ID.ValueString())
+	if !needsPut(plan, state) {
+		// Name-only change: PATCH takes just the name, so credentials are never re-sent.
+		if !plan.Name.Equal(state.Name) {
+			if err := r.c.Do(ctx, "PATCH", "/v2/connections/"+id, map[string]any{"name": plan.Name.ValueString()}, nil); err != nil {
+				resp.Diagnostics.AddError("Rename connection failed", err.Error())
+				return
+			}
+		}
+		if r.reread(ctx, id, &plan, &resp.Diagnostics) {
+			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		}
+		return
+	}
 	if staleDetails(plan.DetailsJSON, cfg.DetailsJSON) {
 		resp.Diagnostics.AddAttributeError(path.Root("details_json"), "details_json is in ignore_changes",
-			"Sigma's connection update (PUT) replaces the connection details, so this update would re-send the old details_json from state "+
-				"instead of your configuration. Remove details_json from ignore_changes, or make this change outside Terraform.")
+			"Changing a setting needs Sigma's connection update (PUT), which replaces the connection details, so it would re-send the old details_json from state "+
+				"instead of your configuration. Renames work under ignore_changes; for this change, remove details_json from ignore_changes or make it outside Terraform.")
 		return
 	}
 	if plan.DetailsJSON.IsNull() || plan.DetailsJSON.IsUnknown() || plan.DetailsJSON.ValueString() == "" {
 		resp.Diagnostics.AddAttributeError(path.Root("details_json"), "details_json required to update",
-			"Sigma's connection update (PUT) replaces the connection details, so details_json must be set. "+
-				"If you added ignore_changes = [details_json] after an import, remove it and apply once.")
+			"Changing a setting needs Sigma's connection update (PUT), which replaces the connection details, so details_json must be set. "+
+				"If you added ignore_changes = [details_json] after an import, remove it and apply once, or make this change outside Terraform.")
 		return
 	}
 	body, ok := buildBody(plan, cfg, resp.Diagnostics.AddAttributeError)
 	if !ok {
 		return
 	}
-	if err := r.c.Do(ctx, "PUT", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), body, nil); err != nil {
+	if err := r.c.Do(ctx, "PUT", "/v2/connections/"+id, body, nil); err != nil {
 		resp.Diagnostics.AddError("Update connection failed", err.Error())
 		return
 	}
-	var got connection
-	if err := r.c.Do(ctx, "GET", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), nil, &got); err != nil {
-		resp.Diagnostics.AddError("Re-read after update failed", err.Error())
-		return
+	if r.reread(ctx, id, &plan, &resp.Diagnostics) {
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	}
-	connToState(&got, &plan)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// reread refreshes dst from GET after an update; on failure the prior state is kept.
+func (r *connectionResource) reread(ctx context.Context, id string, dst *connectionModel, diags *diag.Diagnostics) bool {
+	var got connection
+	if err := r.c.Do(ctx, "GET", "/v2/connections/"+id, nil, &got); err != nil {
+		diags.AddError("Re-read after update failed", err.Error())
+		return false
+	}
+	connToState(&got, dst)
+	return true
+}
+
+// needsPut reports whether the update changes details_json or a setting, which only PUT can apply.
+func needsPut(plan, state connectionModel) bool {
+	if plan.DetailsJSON.IsUnknown() || !plan.DetailsJSON.Equal(state.DetailsJSON) {
+		return true
+	}
+	changed := func(p, s attr.Value) bool { return !p.IsUnknown() && !p.IsNull() && !p.Equal(s) }
+	return changed(plan.SchedulePool, state.SchedulePool) || changed(plan.CatalogPool, state.CatalogPool) ||
+		changed(plan.ResultPool, state.ResultPool) || changed(plan.TimeoutSecs, state.TimeoutSecs) ||
+		changed(plan.FriendlyNames, state.FriendlyNames)
 }
 
 func (r *connectionResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

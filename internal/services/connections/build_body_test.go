@@ -90,3 +90,45 @@ func TestIntOr(t *testing.T) {
 		t.Errorf("unknown prior without server value should be null, got %v", got)
 	}
 }
+
+func TestNeedsPut(t *testing.T) {
+	state := connectionModel{
+		Name:          types.StringValue("a"),
+		DetailsJSON:   types.StringValue(`{"type":"snowflake"}`),
+		SchedulePool:  types.Int64Value(8),
+		CatalogPool:   types.Int64Value(8),
+		ResultPool:    types.Int64Value(8),
+		TimeoutSecs:   types.Int64Value(120),
+		FriendlyNames: types.BoolValue(true),
+	}
+	rename := state
+	rename.Name = types.StringValue("b")
+	details := state
+	details.DetailsJSON = types.StringValue(`{"type":"snowflake","warehouse":"x"}`)
+	timeout := state
+	timeout.TimeoutSecs = types.Int64Value(600)
+	unknownDetails := state
+	unknownDetails.DetailsJSON = types.StringUnknown()
+	unknownSetting := rename
+	unknownSetting.CatalogPool = types.Int64Unknown()
+	imported := state // ignore_changes after import: details null in both
+	imported.DetailsJSON = types.StringNull()
+	importedRename := imported
+	importedRename.Name = types.StringValue("b")
+
+	for name, c := range map[string]struct {
+		plan, state connectionModel
+		want        bool
+	}{
+		"rename only":              {rename, state, false},
+		"details change":           {details, state, true},
+		"setting change":           {timeout, state, true},
+		"unknown details":          {unknownDetails, state, true},
+		"unknown setting":          {unknownSetting, state, false},
+		"rename with null details": {importedRename, imported, false},
+	} {
+		if got := needsPut(c.plan, c.state); got != c.want {
+			t.Errorf("%s: got %v want %v", name, got, c.want)
+		}
+	}
+}
