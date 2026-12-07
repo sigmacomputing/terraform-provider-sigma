@@ -94,7 +94,7 @@ func (r *connectionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 
 **Updates re-send ` + "`details_json`" + `.** Sigma's update endpoint (PUT) replaces the connection's details, so every update sends ` + "`name`" + ` and the full ` + "`details_json`" + ` from your configuration, including credentials.
 
-**Importing an existing connection:** ` + "`details_json`" + ` cannot be recovered from the server. After import, the next plan proposes setting ` + "`details_json`" + ` from your config, which re-sends the same details and is harmless. Don't suppress it with ` + "`ignore_changes`" + `: later updates need ` + "`details_json`" + ` in state.
+**Importing an existing connection:** ` + "`details_json`" + ` cannot be recovered from the server. After import, the next plan proposes setting ` + "`details_json`" + ` from your config, which re-sends the same details and is harmless. Don't suppress it with ` + "`ignore_changes`" + `: while ` + "`details_json`" + ` is ignored, updates fail rather than re-send stale details.
 
 **Other connection types and options:** ` + "`details_json`" + ` is forwarded as-is, so any type or option in Sigma's API works without a provider change, including ` + "`clickHouse`" + `, ` + "`sshTunnel`" + ` (` + "`{host, port}`" + `, for private networks), ` + "`tlsServerName`" + `, and ` + "`jwkSetId`" + ` with ` + "`useJwt = true`" + `.
 
@@ -125,19 +125,19 @@ func (r *connectionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Description: "For Snowflake OAuth connections, whether users may switch roles when running queries (`allRoles` or `disabled`). Read-only — set it via `roleSwitching` inside `details_json`. Empty for non-Snowflake-OAuth connections."},
 			"schedule_pool_size": schema.Int64Attribute{Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
-				Description:   "Maximum concurrent queries for scheduled workloads. Defaults to Sigma's setting when unset."},
+				Description:   "Maximum concurrent queries for scheduled workloads. Unset keeps Sigma's current value; removing it later does not reset it."},
 			"catalog_pool_size": schema.Int64Attribute{Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
-				Description:   "Maximum concurrent queries for catalog workloads. Defaults to Sigma's setting when unset."},
+				Description:   "Maximum concurrent queries for catalog workloads. Unset keeps Sigma's current value; removing it later does not reset it."},
 			"result_pool_size": schema.Int64Attribute{Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
-				Description:   "Maximum concurrent queries for result cache workloads. Defaults to Sigma's setting when unset."},
+				Description:   "Maximum concurrent queries for result cache workloads. Unset keeps Sigma's current value; removing it later does not reset it."},
 			"timeout_secs": schema.Int64Attribute{Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
-				Description:   "Default query timeout, in seconds. Defaults to Sigma's setting when unset."},
+				Description:   "Default query timeout, in seconds. Unset keeps Sigma's current value; removing it later does not reset it."},
 			"use_friendly_names": schema.BoolAttribute{Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
-				Description:   "Whether Sigma shows friendly names for tables and columns. Defaults to Sigma's setting when unset."},
+				Description:   "Whether Sigma shows friendly names for tables and columns. Unset keeps Sigma's current value; removing it later does not reset it."},
 			"is_sample":    schema.BoolAttribute{Computed: true},
 			"is_audit_log": schema.BoolAttribute{Computed: true},
 			"created_at":   schema.StringAttribute{Computed: true},
@@ -159,13 +159,14 @@ func (r *connectionResource) Configure(_ context.Context, req resource.Configure
 }
 
 func (r *connectionResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var plan connectionModel
+	var plan, cfg connectionModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	body, ok := buildBody(plan, resp.Diagnostics.AddAttributeError)
+	body, ok := buildBody(plan, cfg, resp.Diagnostics.AddAttributeError)
 	if !ok {
 		return
 	}
@@ -199,10 +200,17 @@ func (r *connectionResource) Read(ctx context.Context, req resource.ReadRequest,
 }
 
 func (r *connectionResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan, state connectionModel
+	var plan, state, cfg connectionModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if staleDetails(plan.DetailsJSON, cfg.DetailsJSON) {
+		resp.Diagnostics.AddAttributeError(path.Root("details_json"), "details_json is in ignore_changes",
+			"Sigma's connection update (PUT) replaces the connection details, so this update would re-send the old details_json from state "+
+				"instead of your configuration. Remove details_json from ignore_changes, or make this change outside Terraform.")
 		return
 	}
 	if plan.DetailsJSON.IsNull() || plan.DetailsJSON.IsUnknown() || plan.DetailsJSON.ValueString() == "" {
@@ -211,7 +219,7 @@ func (r *connectionResource) Update(ctx context.Context, req resource.UpdateRequ
 				"If you added ignore_changes = [details_json] after an import, remove it and apply once.")
 		return
 	}
-	body, ok := buildBody(plan, resp.Diagnostics.AddAttributeError)
+	body, ok := buildBody(plan, cfg, resp.Diagnostics.AddAttributeError)
 	if !ok {
 		return
 	}
@@ -279,8 +287,9 @@ func connToState(c *connection, dst *connectionModel) {
 	// undetected by design; users can change them and re-apply.
 }
 
-// buildBody assembles the POST/PUT body; settings are sent only when configured.
-func buildBody(plan connectionModel, addErr func(path.Path, string, string)) (map[string]any, bool) {
+// buildBody assembles the POST/PUT body. Pool sizes come from config only (sending any marks the pool as custom);
+// timeout and friendly names come from the plan because PUT resets them when omitted.
+func buildBody(plan, cfg connectionModel, addErr func(path.Path, string, string)) (map[string]any, bool) {
 	var details any
 	if err := json.Unmarshal([]byte(plan.DetailsJSON.ValueString()), &details); err != nil {
 		addErr(path.Root("details_json"), "Invalid JSON", err.Error())
@@ -291,25 +300,42 @@ func buildBody(plan connectionModel, addErr func(path.Path, string, string)) (ma
 		"details": details,
 	}
 	pool := map[string]any{}
-	for key, v := range map[string]types.Int64{
-		"schedulePoolSize": plan.SchedulePool,
-		"catalogPoolSize":  plan.CatalogPool,
-		"resultPoolSize":   plan.ResultPool,
+	for _, f := range []struct {
+		key, attr string
+		v         types.Int64
+	}{
+		{"schedulePoolSize", "schedule_pool_size", cfg.SchedulePool},
+		{"catalogPoolSize", "catalog_pool_size", cfg.CatalogPool},
+		{"resultPoolSize", "result_pool_size", cfg.ResultPool},
 	} {
-		if !v.IsNull() && !v.IsUnknown() {
-			pool[key] = v.ValueInt64()
+		if f.v.IsNull() || f.v.IsUnknown() {
+			continue
 		}
+		if f.v.ValueInt64() < 1 {
+			addErr(path.Root(f.attr), "Invalid pool size", "Must be at least 1.")
+			return nil, false
+		}
+		pool[f.key] = f.v.ValueInt64()
 	}
 	if len(pool) > 0 {
 		body["poolSizes"] = pool
 	}
 	if !plan.TimeoutSecs.IsNull() && !plan.TimeoutSecs.IsUnknown() {
+		if plan.TimeoutSecs.ValueInt64() < 1 {
+			addErr(path.Root("timeout_secs"), "Invalid timeout", "Must be at least 1 second.")
+			return nil, false
+		}
 		body["timeoutSecs"] = plan.TimeoutSecs.ValueInt64()
 	}
 	if !plan.FriendlyNames.IsNull() && !plan.FriendlyNames.IsUnknown() {
 		body["useFriendlyNames"] = plan.FriendlyNames.ValueBool()
 	}
 	return body, true
+}
+
+// staleDetails reports a known config details_json that the plan doesn't carry (ignore_changes).
+func staleDetails(plan, cfg types.String) bool {
+	return !cfg.IsNull() && !cfg.IsUnknown() && !plan.IsUnknown() && plan.ValueString() != cfg.ValueString()
 }
 
 // intOr uses the server value when present, else keeps a known prior value (null if unknown).

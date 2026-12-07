@@ -6,7 +6,7 @@ description: |-
   A Sigma data connection.
   Credentials in details_json are write-only. They are sent to Sigma on create/update but never read back — the API strips them from GET responses.
   Updates re-send details_json. Sigma's update endpoint (PUT) replaces the connection's details, so every update sends name and the full details_json from your configuration, including credentials.
-  Importing an existing connection: details_json cannot be recovered from the server. After import, the next plan proposes setting details_json from your config, which re-sends the same details and is harmless. Don't suppress it with ignore_changes: later updates need details_json in state.
+  Importing an existing connection: details_json cannot be recovered from the server. After import, the next plan proposes setting details_json from your config, which re-sends the same details and is harmless. Don't suppress it with ignore_changes: while details_json is ignored, updates fail rather than re-send stale details.
   Other connection types and options: details_json is forwarded as-is, so any type or option in Sigma's API works without a provider change, including clickHouse, sshTunnel ({host, port}, for private networks), tlsServerName, and jwkSetId with useJwt = true.
   Snowflake host/account/server quirk: despite Sigma's OpenAPI listing host, account, and server as interchangeable, in practice for Snowflake the canonical field is account and Sigma appends .snowflakecomputing.com server-side. Pass the raw <orgname>-<accountname> form (no FQDN suffix) — passing the FQDN double-appends and fails with Could not connect to host. server works as a synonym for account; host is rejected.
   Azure SQL DB / SQL Server is not currently API-manageable. Sigma's UI distinguishes Azure SQL DB (EngineEdition 5) from SQL Server 2022 (EngineEditions 1–4 with ProductMajorVersion 16.x, or 8 for Managed Instance) as two distinct connection types, but the public REST API exposes only type: "sqlserver". Posting to /v2/connections with this type returns Could not connect to database even with valid creds and an open firewall — Sigma's API is likely routing the request to the SQL Server 2022 driver regardless of the target's EngineEdition. Tracked at SIG-99778. Workaround: create SQL Server connections in the Sigma UI; this provider can manage everything else (members, teams, grants on those connections, etc.) while the API gap is closed.
@@ -21,7 +21,7 @@ A Sigma data connection.
 
 **Updates re-send `details_json`.** Sigma's update endpoint (PUT) replaces the connection's details, so every update sends `name` and the full `details_json` from your configuration, including credentials.
 
-**Importing an existing connection:** `details_json` cannot be recovered from the server. After import, the next plan proposes setting `details_json` from your config, which re-sends the same details and is harmless. Don't suppress it with `ignore_changes`: later updates need `details_json` in state.
+**Importing an existing connection:** `details_json` cannot be recovered from the server. After import, the next plan proposes setting `details_json` from your config, which re-sends the same details and is harmless. Don't suppress it with `ignore_changes`: while `details_json` is ignored, updates fail rather than re-send stale details.
 
 **Other connection types and options:** `details_json` is forwarded as-is, so any type or option in Sigma's API works without a provider change, including `clickHouse`, `sshTunnel` (`{host, port}`, for private networks), `tlsServerName`, and `jwkSetId` with `useJwt = true`.
 
@@ -111,11 +111,11 @@ resource "sigma_connection_path_grant" "raw_orders_team_usage" {
 
 ### Optional
 
-- `catalog_pool_size` (Number) Maximum concurrent queries for catalog workloads. Defaults to Sigma's setting when unset.
-- `result_pool_size` (Number) Maximum concurrent queries for result cache workloads. Defaults to Sigma's setting when unset.
-- `schedule_pool_size` (Number) Maximum concurrent queries for scheduled workloads. Defaults to Sigma's setting when unset.
-- `timeout_secs` (Number) Default query timeout, in seconds. Defaults to Sigma's setting when unset.
-- `use_friendly_names` (Boolean) Whether Sigma shows friendly names for tables and columns. Defaults to Sigma's setting when unset.
+- `catalog_pool_size` (Number) Maximum concurrent queries for catalog workloads. Unset keeps Sigma's current value; removing it later does not reset it.
+- `result_pool_size` (Number) Maximum concurrent queries for result cache workloads. Unset keeps Sigma's current value; removing it later does not reset it.
+- `schedule_pool_size` (Number) Maximum concurrent queries for scheduled workloads. Unset keeps Sigma's current value; removing it later does not reset it.
+- `timeout_secs` (Number) Default query timeout, in seconds. Unset keeps Sigma's current value; removing it later does not reset it.
+- `use_friendly_names` (Boolean) Whether Sigma shows friendly names for tables and columns. Unset keeps Sigma's current value; removing it later does not reset it.
 
 ### Read-Only
 

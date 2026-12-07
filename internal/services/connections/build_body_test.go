@@ -18,7 +18,10 @@ func TestBuildBody(t *testing.T) {
 		TimeoutSecs:   types.Int64Value(600),
 		FriendlyNames: types.BoolNull(),
 	}
-	body, ok := buildBody(plan, noErr)
+	cfg := plan
+	cfg.CatalogPool = types.Int64Null()
+	plan.ResultPool = types.Int64Value(8) // from state, not config: must not be sent
+	body, ok := buildBody(plan, cfg, noErr)
 	if !ok {
 		t.Fatal("buildBody failed")
 	}
@@ -36,16 +39,42 @@ func TestBuildBody(t *testing.T) {
 		t.Error("unset use_friendly_names must be omitted")
 	}
 
-	plan.SchedulePool, plan.TimeoutSecs = types.Int64Null(), types.Int64Null()
-	body, _ = buildBody(plan, noErr)
+	cfg.SchedulePool, plan.TimeoutSecs = types.Int64Null(), types.Int64Null()
+	body, _ = buildBody(plan, cfg, noErr)
 	if _, set := body["poolSizes"]; set {
 		t.Error("poolSizes must be omitted when no pool size is configured")
 	}
 
 	plan.DetailsJSON = types.StringValue("{not json")
 	called := false
-	if _, ok := buildBody(plan, func(path.Path, string, string) { called = true }); ok || !called {
+	if _, ok := buildBody(plan, cfg, func(path.Path, string, string) { called = true }); ok || !called {
 		t.Error("invalid details_json must fail with a diagnostic")
+	}
+
+	plan.DetailsJSON = types.StringValue(`{}`)
+	cfg.CatalogPool = types.Int64Value(0)
+	called = false
+	if _, ok := buildBody(plan, cfg, func(path.Path, string, string) { called = true }); ok || !called {
+		t.Error("pool size below 1 must fail")
+	}
+}
+
+func TestStaleDetails(t *testing.T) {
+	a, b := types.StringValue(`{"a":1}`), types.StringValue(`{"a":2}`)
+	cases := []struct {
+		plan, cfg types.String
+		want      bool
+	}{
+		{a, a, false},
+		{a, b, true},                  // ignore_changes kept the old value
+		{types.StringNull(), a, true}, // ignore_changes after import
+		{types.StringUnknown(), a, false},
+		{a, types.StringUnknown(), false},
+	}
+	for i, c := range cases {
+		if got := staleDetails(c.plan, c.cfg); got != c.want {
+			t.Errorf("case %d: got %v want %v", i, got, c.want)
+		}
 	}
 }
 
