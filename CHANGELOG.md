@@ -11,6 +11,7 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `sigma_tenant`: new computed `tenant_cloud_provider`, `tenant_region` and `tenant_api_url`, as reported by Sigma.
 - `sigma_api_connector_credential`: new computed `credential_revision`. If the secret is changed outside Terraform, the next plan re-applies `credential_json`; updates fail instead of overwriting a newer change. OAuth authorization-code/password and secret-manager credentials, which Sigma only lets you change in the UI, are excluded.
 - `sigma_connection`: new optional `schedule_pool_size`, `catalog_pool_size`, `result_pool_size`, `timeout_secs` and `use_friendly_names`, with drift detection. Leaving one unset keeps Sigma's current value, and removing one later does not reset it.
+- `sigma_team_membership`: new optional `is_team_admin` to grant or revoke team admin status in place. When it's unset, the provider reports the current status and doesn't change it, so admins granted in the Sigma UI are kept on upgrade. Removing the attribute doesn't revoke admin; set it to `false` instead.
 
 ### Changed
 

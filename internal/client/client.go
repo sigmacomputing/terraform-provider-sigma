@@ -51,11 +51,11 @@ type Client struct {
 	ua     string
 	tokSrc oauth2.TokenSource
 
-	// roster memoizes team member-ID sets for the lifetime of one provider run
+	// roster memoizes team rosters (member ID -> is admin) for the lifetime of one provider run
 	// so sigma_team_membership reads cost one roster list per team rather than
 	// one per membership (see roster.go). Guarded by rosterMu.
 	rosterMu    sync.Mutex
-	rosterCache map[string]map[string]struct{}
+	rosterCache map[string]map[string]bool
 	rosterLocks map[string]*sync.Mutex
 
 	// listCache memoizes whole-collection list results per run so that

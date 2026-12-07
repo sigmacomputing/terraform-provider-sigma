@@ -2,10 +2,10 @@ package client
 
 import "sync"
 
-// TeamMemberIDs returns the set of member IDs belonging to a team, listing the
+// TeamRoster returns a team's members (member ID -> is team admin), listing the
 // team's roster at most once per team for the lifetime of this *Client (one
 // provider run). load is invoked only on a cache miss and should perform the
-// paginated GET /v2/teams/{teamId}/members list, returning the member IDs.
+// paginated GET /v2/teams/{teamId}/members list.
 //
 // This is the fix for the O(N²) blow-up in sigma_team_membership: there is no
 // single-membership read endpoint, so each membership's Read must consult the
@@ -16,7 +16,7 @@ import "sync"
 // Concurrent first-reads for the same team are coalesced via a per-team lock so
 // Terraform's parallel resource walk triggers a single list, not one per
 // goroutine. Errors are never cached.
-func (c *Client) TeamMemberIDs(teamID string, load func() ([]string, error)) (map[string]struct{}, error) {
+func (c *Client) TeamRoster(teamID string, load func() (map[string]bool, error)) (map[string]bool, error) {
 	if set, ok := c.cachedRoster(teamID); ok {
 		return set, nil
 	}
@@ -31,33 +31,29 @@ func (c *Client) TeamMemberIDs(teamID string, load func() ([]string, error)) (ma
 		return set, nil
 	}
 
-	ids, err := load()
+	set, err := load()
 	if err != nil {
 		return nil, err
-	}
-	set := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		set[id] = struct{}{}
 	}
 
 	c.rosterMu.Lock()
 	if c.rosterCache == nil {
-		c.rosterCache = make(map[string]map[string]struct{})
+		c.rosterCache = make(map[string]map[string]bool)
 	}
 	c.rosterCache[teamID] = set
 	c.rosterMu.Unlock()
 	return set, nil
 }
 
-// InvalidateTeamRoster drops a team's cached roster so the next TeamMemberIDs
-// call re-lists. Called after a membership add/remove mutates the roster.
+// InvalidateTeamRoster drops a team's cached roster so the next TeamRoster
+// call re-lists. Called after a membership or admin change mutates the roster.
 func (c *Client) InvalidateTeamRoster(teamID string) {
 	c.rosterMu.Lock()
 	delete(c.rosterCache, teamID)
 	c.rosterMu.Unlock()
 }
 
-func (c *Client) cachedRoster(teamID string) (map[string]struct{}, bool) {
+func (c *Client) cachedRoster(teamID string) (map[string]bool, bool) {
 	c.rosterMu.Lock()
 	defer c.rosterMu.Unlock()
 	set, ok := c.rosterCache[teamID]

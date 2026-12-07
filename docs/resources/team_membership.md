@@ -3,12 +3,12 @@
 page_title: "sigma_team_membership Resource - terraform-provider-sigma"
 subcategory: "Identity & Access"
 description: |-
-  Adds a member to a team. The composite ID is <team_id>:<member_id>. Sigma has no single-membership read endpoint, so each refresh consults the team's full roster; the roster is listed once per team per Terraform run and reused across all of that team's memberships. For very large rosters (hundreds–thousands of members) prefer managing the set in the Sigma UI, as one sigma_team_membership resource per member is still one tracked resource each.
+  Adds a member to a team, optionally as a team admin. The composite ID is <team_id>:<member_id>. Sigma has no single-membership read endpoint, so each refresh consults the team's full roster; the roster is listed once per team per Terraform run and reused across all of that team's memberships. For very large rosters (hundreds–thousands of members) prefer managing the set in the Sigma UI, as one sigma_team_membership resource per member is still one tracked resource each.
 ---
 
 # sigma_team_membership (Resource)
 
-Adds a member to a team. The composite ID is `<team_id>:<member_id>`. Sigma has no single-membership read endpoint, so each refresh consults the team's full roster; the roster is listed once per team per Terraform run and reused across all of that team's memberships. For very large rosters (hundreds–thousands of members) prefer managing the set in the Sigma UI, as one `sigma_team_membership` resource per member is still one tracked resource each.
+Adds a member to a team, optionally as a team admin. The composite ID is `<team_id>:<member_id>`. Sigma has no single-membership read endpoint, so each refresh consults the team's full roster; the roster is listed once per team per Terraform run and reused across all of that team's memberships. For very large rosters (hundreds–thousands of members) prefer managing the set in the Sigma UI, as one `sigma_team_membership` resource per member is still one tracked resource each.
 
 ## Example Usage
 
@@ -16,6 +16,13 @@ Adds a member to a team. The composite ID is `<team_id>:<member_id>`. Sigma has 
 resource "sigma_team_membership" "alice_in_analytics" {
   team_id   = sigma_team.analytics.id
   member_id = sigma_member.alice.id
+}
+
+# Grant team admin; set to false to revoke (removing the line leaves it as is).
+resource "sigma_team_membership" "bob_admins_analytics" {
+  team_id       = sigma_team.analytics.id
+  member_id     = sigma_member.bob.id
+  is_team_admin = true
 }
 ```
 
@@ -26,6 +33,10 @@ resource "sigma_team_membership" "alice_in_analytics" {
 
 - `member_id` (String) Member UUID.
 - `team_id` (String) Team UUID.
+
+### Optional
+
+- `is_team_admin` (Boolean) Whether the member is a team admin. When unset, the provider reports the current status and leaves it alone, so removing the attribute does not revoke admin; set it to `false` to revoke.
 
 ### Read-Only
 
