@@ -8,6 +8,10 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `sigma_user_attribute`: changing `name`, `description` or `default_value` updates the attribute in place instead of replacing it. Replacing deleted the attribute and with it every team and user assignment. Removing `default_value` clears the default.
+
+### Changed
+
 - Docs: rewrote the README for end users, added a registry provider page with authentication, base URL, and rate limit sections, and corrected the `client_secret` state wording in the getting-started guide.
 - The provider description now covers the full set of managed areas.
 
