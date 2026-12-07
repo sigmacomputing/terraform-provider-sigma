@@ -134,7 +134,8 @@ See [`examples/`](https://github.com/sigmacomputing/terraform-provider-sigma/tre
 - **Lifecycle quirks.** Some resources are create-only / replace-on-change
   (e.g. grants, `sigma_account_type`, `sigma_shared_template_acceptance`). Opaque-JSON
   fields (`details_json`, `params_json`, `config_json`, `credential_json`) have no drift
-  detection. Read [resource behavior](https://help.sigmacomputing.com/docs/use-the-sigma-terraform-provider#understand-resource-behavior) in the Sigma documentation before relying on in-place updates.
+  detection, except that `credential_json` is re-applied when its secret is changed outside
+  Terraform. Read [resource behavior](https://help.sigmacomputing.com/docs/use-the-sigma-terraform-provider#understand-resource-behavior) in the Sigma documentation before relying on in-place updates.
 - **Regions.** One provider block targets one region via `base_url`. Use multiple
   aliased provider blocks to manage more than one Sigma region from one config.
 - **Support.** Open an issue in the provider's GitHub repository.
