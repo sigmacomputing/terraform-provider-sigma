@@ -6,16 +6,16 @@ import (
 	"testing"
 )
 
-func TestTeamMemberIDs_LoadsOncePerTeam(t *testing.T) {
+func TestTeamRoster_LoadsOncePerTeam(t *testing.T) {
 	c := &Client{}
 	var calls int32
-	load := func() ([]string, error) {
+	load := func() (map[string]bool, error) {
 		atomic.AddInt32(&calls, 1)
-		return []string{"a", "b", "c"}, nil
+		return members("a", "b", "c"), nil
 	}
 
 	for i := 0; i < 5; i++ {
-		set, err := c.TeamMemberIDs("team1", load)
+		set, err := c.TeamRoster("team1", load)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -31,19 +31,19 @@ func TestTeamMemberIDs_LoadsOncePerTeam(t *testing.T) {
 	}
 }
 
-func TestTeamMemberIDs_SeparateTeams(t *testing.T) {
+func TestTeamRoster_SeparateTeams(t *testing.T) {
 	c := &Client{}
 	var calls int32
-	mk := func(id string) func() ([]string, error) {
-		return func() ([]string, error) {
+	mk := func(id string) func() (map[string]bool, error) {
+		return func() (map[string]bool, error) {
 			atomic.AddInt32(&calls, 1)
-			return []string{id}, nil
+			return members(id), nil
 		}
 	}
-	if _, err := c.TeamMemberIDs("t1", mk("x")); err != nil {
+	if _, err := c.TeamRoster("t1", mk("x")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.TeamMemberIDs("t2", mk("y")); err != nil {
+	if _, err := c.TeamRoster("t2", mk("y")); err != nil {
 		t.Fatal(err)
 	}
 	if got := atomic.LoadInt32(&calls); got != 2 {
@@ -51,18 +51,18 @@ func TestTeamMemberIDs_SeparateTeams(t *testing.T) {
 	}
 }
 
-func TestTeamMemberIDs_Invalidate(t *testing.T) {
+func TestTeamRoster_Invalidate(t *testing.T) {
 	c := &Client{}
 	var calls int32
-	load := func() ([]string, error) {
+	load := func() (map[string]bool, error) {
 		atomic.AddInt32(&calls, 1)
-		return []string{"a"}, nil
+		return members("a"), nil
 	}
-	if _, err := c.TeamMemberIDs("t", load); err != nil {
+	if _, err := c.TeamRoster("t", load); err != nil {
 		t.Fatal(err)
 	}
 	c.InvalidateTeamRoster("t")
-	if _, err := c.TeamMemberIDs("t", load); err != nil {
+	if _, err := c.TeamRoster("t", load); err != nil {
 		t.Fatal(err)
 	}
 	if got := atomic.LoadInt32(&calls); got != 2 {
@@ -70,19 +70,19 @@ func TestTeamMemberIDs_Invalidate(t *testing.T) {
 	}
 }
 
-func TestTeamMemberIDs_ErrorNotCached(t *testing.T) {
+func TestTeamRoster_ErrorNotCached(t *testing.T) {
 	c := &Client{}
 	var calls int32
-	failOnce := func() ([]string, error) {
+	failOnce := func() (map[string]bool, error) {
 		if atomic.AddInt32(&calls, 1) == 1 {
 			return nil, errTest
 		}
-		return []string{"a"}, nil
+		return members("a"), nil
 	}
-	if _, err := c.TeamMemberIDs("t", failOnce); err == nil {
+	if _, err := c.TeamRoster("t", failOnce); err == nil {
 		t.Fatal("expected first call to error")
 	}
-	set, err := c.TeamMemberIDs("t", failOnce)
+	set, err := c.TeamRoster("t", failOnce)
 	if err != nil {
 		t.Fatalf("expected second call to succeed, got %v", err)
 	}
@@ -94,19 +94,19 @@ func TestTeamMemberIDs_ErrorNotCached(t *testing.T) {
 	}
 }
 
-func TestTeamMemberIDs_ConcurrentCoalesces(t *testing.T) {
+func TestTeamRoster_ConcurrentCoalesces(t *testing.T) {
 	c := &Client{}
 	var calls int32
-	load := func() ([]string, error) {
+	load := func() (map[string]bool, error) {
 		atomic.AddInt32(&calls, 1)
-		return []string{"a", "b"}, nil
+		return members("a", "b"), nil
 	}
 	var wg sync.WaitGroup
 	for i := 0; i < 50; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := c.TeamMemberIDs("team", load); err != nil {
+			if _, err := c.TeamRoster("team", load); err != nil {
 				t.Errorf("unexpected error: %v", err)
 			}
 		}()
@@ -122,3 +122,11 @@ type testErr struct{}
 func (testErr) Error() string { return "boom" }
 
 var errTest = testErr{}
+
+func members(ids ...string) map[string]bool {
+	m := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		m[id] = false
+	}
+	return m
+}

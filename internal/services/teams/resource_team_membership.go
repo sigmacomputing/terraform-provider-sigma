@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -30,6 +31,7 @@ type teamMembershipModel struct {
 	ID       types.String `tfsdk:"id"`
 	TeamID   types.String `tfsdk:"team_id"`
 	MemberID types.String `tfsdk:"member_id"`
+	IsAdmin  types.Bool   `tfsdk:"is_team_admin"`
 }
 
 func (r *teamMembershipResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -38,7 +40,7 @@ func (r *teamMembershipResource) Metadata(_ context.Context, req resource.Metada
 
 func (r *teamMembershipResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Adds a member to a team. The composite ID is `<team_id>:<member_id>`. " +
+		Description: "Adds a member to a team, optionally as a team admin. The composite ID is `<team_id>:<member_id>`. " +
 			"Sigma has no single-membership read endpoint, so each refresh consults the team's full roster; the roster is listed once per team per Terraform run and reused across all of that team's memberships. For very large rosters (hundreds–thousands of members) prefer managing the set in the Sigma UI, as one `sigma_team_membership` resource per member is still one tracked resource each.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, Description: "Composite ID `<team_id>:<member_id>`.",
@@ -52,6 +54,11 @@ func (r *teamMembershipResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Required:      true,
 				Description:   "Member UUID.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+			},
+			"is_team_admin": schema.BoolAttribute{
+				Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				Description:   "Whether the member is a team admin. When unset, the provider reports the current status and leaves it alone.",
 			},
 		},
 	}
@@ -84,6 +91,15 @@ func (r *teamMembershipResource) Create(ctx context.Context, req resource.Create
 	}
 	r.c.InvalidateTeamRoster(teamID)
 	plan.ID = types.StringValue(teamID + ":" + memberID)
+	if plan.IsAdmin.ValueBool() {
+		if err := r.setAdmin(ctx, teamID, memberID, true); err != nil {
+			resp.Diagnostics.AddError("Make team admin failed", err.Error())
+			return
+		}
+	}
+	if plan.IsAdmin.IsUnknown() {
+		plan.IsAdmin = types.BoolValue(false) // a newly added member isn't an admin
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -97,18 +113,18 @@ func (r *teamMembershipResource) Read(ctx context.Context, req resource.ReadRequ
 	memberID := state.MemberID.ValueString()
 	// API has no direct "get one member" endpoint; the roster must be listed and
 	// filtered. The list is memoized per team for this run (see
-	// client.TeamMemberIDs) so N memberships on one team cost a single roster
+	// client.TeamRoster) so N memberships on one team cost a single roster
 	// list, not N — the fix for issue #24's O(N²) blow-up.
-	roster, err := r.c.TeamMemberIDs(teamID, func() ([]string, error) {
+	roster, err := r.c.TeamRoster(teamID, func() (map[string]bool, error) {
 		members, lerr := client.ListAllPaged[teamMember](ctx, r.c, "/v2/teams/"+client.EscapeID(teamID)+"/members", url.Values{})
 		if lerr != nil {
 			return nil, lerr
 		}
-		ids := make([]string, len(members))
-		for i, m := range members {
-			ids[i] = m.UserID
+		admins := make(map[string]bool, len(members))
+		for _, m := range members {
+			admins[m.UserID] = m.IsTeamAdmin
 		}
-		return ids, nil
+		return admins, nil
 	})
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
@@ -118,7 +134,8 @@ func (r *teamMembershipResource) Read(ctx context.Context, req resource.ReadRequ
 		resp.Diagnostics.AddError("List team members failed", err.Error())
 		return
 	}
-	if _, ok := roster[memberID]; ok {
+	if isAdmin, ok := roster[memberID]; ok {
+		state.IsAdmin = types.BoolValue(isAdmin)
 		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 		return
 	}
@@ -126,9 +143,23 @@ func (r *teamMembershipResource) Read(ctx context.Context, req resource.ReadRequ
 	resp.State.RemoveResource(ctx)
 }
 
-func (r *teamMembershipResource) Update(_ context.Context, _ resource.UpdateRequest, _ *resource.UpdateResponse) {
-	// All attributes are RequiresReplace conceptually (composite ID pieces);
-	// nothing to update here. terraform-plugin-framework still requires the method.
+func (r *teamMembershipResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, state teamMembershipModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// Only is_team_admin is updatable; team_id and member_id force replacement.
+	if plan.IsAdmin.IsUnknown() {
+		plan.IsAdmin = state.IsAdmin
+	} else if !plan.IsAdmin.Equal(state.IsAdmin) {
+		if err := r.setAdmin(ctx, plan.TeamID.ValueString(), plan.MemberID.ValueString(), plan.IsAdmin.ValueBool()); err != nil {
+			resp.Diagnostics.AddError("Update team admin failed", err.Error())
+			return
+		}
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 func (r *teamMembershipResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -144,6 +175,16 @@ func (r *teamMembershipResource) Delete(ctx context.Context, req resource.Delete
 		return
 	}
 	r.c.InvalidateTeamRoster(teamID)
+}
+
+// setAdmin grants or revokes team admin status for one member.
+func (r *teamMembershipResource) setAdmin(ctx context.Context, teamID, memberID string, admin bool) error {
+	body := teamMembersPatchReq{Remove: []string{memberID}}
+	if admin {
+		body = teamMembersPatchReq{Add: []string{memberID}}
+	}
+	defer r.c.InvalidateTeamRoster(teamID)
+	return r.c.Do(ctx, "PATCH", "/v2/teams/"+client.EscapeID(teamID)+"/teamAdmins", body, nil)
 }
 
 func (r *teamMembershipResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
