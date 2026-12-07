@@ -14,7 +14,7 @@ Documentation:
 | [Contributing](CONTRIBUTING.md)
 | [Security policy](SECURITY.md)
 
-> **Status:** the provider is pre-1.0. Resources and attributes can change between minor versions, and breaking changes are listed in the [changelog](CHANGELOG.md). Pin a minor version (`~> 0.16`) and read the changelog before you upgrade.
+> **Status:** the provider is pre-1.0. Resources and attributes can change between minor versions, and breaking changes are listed in the [changelog](CHANGELOG.md). Pin a minor version (`~> 0.17`) and read the changelog before you upgrade.
 
 > **Security:** to report a security issue, use Sigma's [Vulnerability Disclosure Program](https://www.sigmacomputing.com/product/vdp). Don't open a public GitHub issue.
 
@@ -37,7 +37,7 @@ terraform {
   required_providers {
     sigma = {
       source  = "sigmacomputing/sigma"
-      version = "~> 0.16"
+      version = "~> 0.17"
     }
   }
 }
