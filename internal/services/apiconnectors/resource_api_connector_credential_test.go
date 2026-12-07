@@ -26,6 +26,7 @@ func TestAccAPIConnectorCredential_basic(t *testing.T) {
 					resource.TestCheckResourceAttr("sigma_api_connector_credential.test", "allowlist.#", "1"),
 					resource.TestCheckResourceAttr("sigma_api_connector_credential.test", "auth_method", "basic"),
 					resource.TestCheckResourceAttrSet("sigma_api_connector_credential.test", "id"),
+					resource.TestCheckResourceAttrSet("sigma_api_connector_credential.test", "credential_revision"),
 				),
 			},
 			{

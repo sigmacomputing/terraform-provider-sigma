@@ -6,6 +6,14 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- `sigma_api_connector_credential`: new computed `credential_revision`. If the secret is changed outside Terraform, the next plan re-applies `credential_json`; updates fail instead of overwriting a newer change.
+
+### Fixed
+
+- `sigma_api_connector_credential`: the `allowlist` description no longer suggests `"*"`, which Sigma rejects.
+
 ### Changed
 
 - Docs: rewrote the README for end users, added a registry provider page with authentication, base URL, and rate limit sections, and corrected the `client_secret` state wording in the getting-started guide.

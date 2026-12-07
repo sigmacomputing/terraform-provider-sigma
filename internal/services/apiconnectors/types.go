@@ -19,13 +19,15 @@ import "time"
 // apiCredential is the GET/POST response shape for /v2/api-credentials.
 // The `credential` secret is write-only (not refreshed into state).
 type apiCredential struct {
-	APICredentialID string    `json:"apiCredentialId"`
-	Name            string    `json:"name"`
-	AuthMethod      string    `json:"authMethod"`
-	Allowlist       []string  `json:"allowlist"`
-	Description     string    `json:"description,omitempty"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	APICredentialID string   `json:"apiCredentialId"`
+	Name            string   `json:"name"`
+	AuthMethod      string   `json:"authMethod"`
+	Allowlist       []string `json:"allowlist"`
+	Description     string   `json:"description,omitempty"`
+	// Changes whenever the stored secret changes; nil for old, never-updated credentials.
+	CredentialRevision *string   `json:"credentialRevision"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 // apiConnector is the GET/POST response shape for /v2/api-connectors.

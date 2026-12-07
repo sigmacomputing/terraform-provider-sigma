@@ -3,12 +3,12 @@
 page_title: "sigma_api_connector_credential Resource - terraform-provider-sigma"
 subcategory: "Connections & Integrations"
 description: |-
-  An API-connector credential: outbound auth Sigma uses when an sigma_api_connector calls an external HTTP endpoint. Distinct from sigma_api_credential (which is OAuth for Sigma's own REST API). The secret in credential_json is write-only — sent on create/update but never returned by the API, so refresh leaves it unchanged (no drift detection on that field).
+  An API-connector credential: outbound auth Sigma uses when an sigma_api_connector calls an external HTTP endpoint. Distinct from sigma_api_credential (which is OAuth for Sigma's own REST API). The secret in credential_json is write-only — sent on create/update but never returned by the API. Out-of-band changes are detected through credential_revision: if the secret is changed outside Terraform, the next plan re-applies credential_json.
 ---
 
 # sigma_api_connector_credential (Resource)
 
-An API-connector credential: outbound auth Sigma uses when an `sigma_api_connector` calls an external HTTP endpoint. Distinct from `sigma_api_credential` (which is OAuth for Sigma's own REST API). The secret in `credential_json` is **write-only** — sent on create/update but never returned by the API, so refresh leaves it unchanged (no drift detection on that field).
+An API-connector credential: outbound auth Sigma uses when an `sigma_api_connector` calls an external HTTP endpoint. Distinct from `sigma_api_credential` (which is OAuth for Sigma's own REST API). The secret in `credential_json` is **write-only** — sent on create/update but never returned by the API. Out-of-band changes are detected through `credential_revision`: if the secret is changed outside Terraform, the next plan re-applies `credential_json`.
 
 ## Example Usage
 
@@ -35,7 +35,7 @@ resource "sigma_api_connector_credential" "example" {
 
 ### Required
 
-- `allowlist` (Set of String) Hostname glob patterns the credential may be used against (e.g. `["*.example.com"]`). Must be non-empty; use `["*"]` to allow every host.
+- `allowlist` (Set of String) Hostname glob patterns the credential may be used against (e.g. `["*.example.com"]`). Must be non-empty. A wildcard must replace the subdomain of a specific domain; `"*"` and `"*.com"` are rejected.
 - `credential_json` (String, Sensitive) JSON-encoded `credential` object per Sigma's POST /v2/api-credentials oneOf (e.g. `{"authMethod":"basic","basic":{"username":"u","password":"p"}}`). Write-only: never returned by GET.
 - `name` (String) Display name of the credential.
 
@@ -47,6 +47,7 @@ resource "sigma_api_connector_credential" "example" {
 
 - `auth_method` (String) Auth method derived from `credential_json` (e.g. `basic`).
 - `created_at` (String)
+- `credential_revision` (String) Identifier of the stored secret's current version. Changes whenever the secret is updated, including outside Terraform. Null for credentials created before Sigma tracked revisions and not updated since.
 - `id` (String) The ID of this resource.
 - `updated_at` (String)
 
