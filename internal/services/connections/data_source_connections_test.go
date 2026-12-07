@@ -34,7 +34,7 @@ func TestAccConnectionsDataSource_findsSeeded(t *testing.T) {
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccConnectionConfig(name, account, user, privateKey) + `
+				Config: testAccConnectionConfig(name, account, user, privateKey, "") + `
 data "sigma_connections" "all" {
   depends_on = [sigma_connection.test]
 }
