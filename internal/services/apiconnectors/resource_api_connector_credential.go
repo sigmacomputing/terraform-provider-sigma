@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -32,6 +33,7 @@ type credentialModel struct {
 	Allowlist      types.Set    `tfsdk:"allowlist"`
 	CredentialJSON types.String `tfsdk:"credential_json"`
 	AuthMethod     types.String `tfsdk:"auth_method"`
+	Revision       types.String `tfsdk:"credential_revision"`
 	CreatedAt      types.String `tfsdk:"created_at"`
 	UpdatedAt      types.String `tfsdk:"updated_at"`
 }
@@ -44,7 +46,10 @@ func (r *credentialResource) Schema(_ context.Context, _ resource.SchemaRequest,
 	resp.Schema = schema.Schema{
 		Description: "An API-connector credential: outbound auth Sigma uses when an `sigma_api_connector` calls an external HTTP endpoint. " +
 			"Distinct from `sigma_api_credential` (which is OAuth for Sigma's own REST API). " +
-			"The secret in `credential_json` is **write-only** — sent on create/update but never returned by the API, so refresh leaves it unchanged (no drift detection on that field).",
+			"The secret in `credential_json` is **write-only** — sent on create/update but never returned by the API. " +
+			"Out-of-band changes are detected through `credential_revision`: if the secret is changed outside Terraform, the next plan re-applies `credential_json`. " +
+			"This doesn't apply to OAuth authorization-code or password credentials, or secrets from a secret manager, which Sigma only lets you change in the UI. " +
+			"It also starts only once Sigma reports a revision for the credential.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
@@ -53,7 +58,7 @@ func (r *credentialResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"allowlist": schema.SetAttribute{
 				Required:    true,
 				ElementType: types.StringType,
-				Description: "Hostname glob patterns the credential may be used against (e.g. `[\"*.example.com\"]`). Must be non-empty; use `[\"*\"]` to allow every host.",
+				Description: "Hostname glob patterns the credential may be used against (e.g. `[\"*.example.com\"]`). Must be non-empty. A wildcard must replace the subdomain of a specific domain; `\"*\"` and `\"*.com\"` are rejected.",
 			},
 			"credential_json": schema.StringAttribute{
 				Required:    true,
@@ -61,8 +66,10 @@ func (r *credentialResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Description: "JSON-encoded `credential` object per Sigma's POST /v2/api-credentials oneOf (e.g. `{\"authMethod\":\"basic\",\"basic\":{\"username\":\"u\",\"password\":\"p\"}}`). Write-only: never returned by GET.",
 			},
 			"auth_method": schema.StringAttribute{Computed: true, Description: "Auth method derived from `credential_json` (e.g. `basic`)."},
-			"created_at":  schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-			"updated_at":  schema.StringAttribute{Computed: true},
+			"credential_revision": schema.StringAttribute{Computed: true,
+				Description: "Identifier of the stored secret's current version. Changes whenever the secret is updated, including outside Terraform. Null for credentials created before Sigma tracked revisions and not updated since."},
+			"created_at": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"updated_at": schema.StringAttribute{Computed: true},
 		},
 	}
 }
@@ -115,6 +122,9 @@ func (r *credentialResource) Read(ctx context.Context, req resource.ReadRequest,
 		resp.Diagnostics.AddError("Read API connector credential failed", err.Error())
 		return
 	}
+	if secretChangedOutOfBand(state.Revision, got.CredentialRevision) && apiUpdatable(got.AuthMethod, state.CredentialJSON) {
+		state.CredentialJSON = types.StringNull() // forces a plan that re-applies the configured secret
+	}
 	r.apply(&got, &state) // credential_json retained from state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -126,9 +136,18 @@ func (r *credentialResource) Update(ctx context.Context, req resource.UpdateRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	if plan.CredentialJSON.IsNull() || plan.CredentialJSON.IsUnknown() {
+		resp.Diagnostics.AddAttributeError(path.Root("credential_json"), "credential_json required to update",
+			"The secret was changed outside Terraform, so its value in state was cleared. Sigma requires the full credential on every update. "+
+				"If credential_json is in ignore_changes, remove it and apply once.")
+		return
+	}
 	body, ok := r.buildBody(ctx, plan, resp.Diagnostics.AddAttributeError)
 	if resp.Diagnostics.HasError() || !ok {
 		return
+	}
+	if !state.Revision.IsUnknown() {
+		body["expectedCredentialRevision"] = state.Revision.ValueStringPointer() // null means "none"; fail instead of overwriting a newer change
 	}
 	var got apiCredential
 	if err := r.c.Do(ctx, "PATCH", "/v2/api-credentials/"+client.EscapeID(state.ID.ValueString()), body, &got); err != nil {
@@ -184,7 +203,25 @@ func (r *credentialResource) apply(c *apiCredential, dst *credentialModel) {
 	dst.Name = types.StringValue(c.Name)
 	dst.Description = types.StringValue(c.Description)
 	dst.AuthMethod = types.StringValue(c.AuthMethod)
+	dst.Revision = types.StringPointerValue(c.CredentialRevision)
 	dst.Allowlist, _ = types.SetValueFrom(context.Background(), types.StringType, c.Allowlist)
 	dst.CreatedAt = types.StringValue(c.CreatedAt.Format(tsLayout))
 	dst.UpdatedAt = types.StringValue(c.UpdatedAt.Format(tsLayout))
+}
+
+// apiUpdatable reports whether PATCH can update this credential; OAuth-flow and secret-manager ones are UI-managed.
+func apiUpdatable(authMethod string, credentialJSON types.String) bool {
+	switch authMethod {
+	case "oAuthAuthorizationCode", "oAuthPasswordCredentials":
+		return false
+	}
+	return !strings.Contains(credentialJSON.ValueString(), "secretManagerId")
+}
+
+// secretChangedOutOfBand reports whether the server's revision moved since the last known one.
+func secretChangedOutOfBand(known types.String, current *string) bool {
+	if known.IsNull() || known.IsUnknown() || current == nil {
+		return false
+	}
+	return known.ValueString() != *current
 }

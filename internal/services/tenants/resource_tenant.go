@@ -32,6 +32,9 @@ type tenantModel struct {
 	Name          types.String `tfsdk:"name"`
 	Slug          types.String `tfsdk:"slug"`
 	CloudProvider types.String `tfsdk:"cloud_provider"`
+	HostCloud     types.String `tfsdk:"tenant_cloud_provider"`
+	HostRegion    types.String `tfsdk:"tenant_region"`
+	APIURL        types.String `tfsdk:"tenant_api_url"`
 	CreatedAt     types.String `tfsdk:"created_at"`
 	UpdatedAt     types.String `tfsdk:"updated_at"`
 }
@@ -41,7 +44,10 @@ type tenantResp struct {
 	ParentOrganizationID   string    `json:"parentOrganizationId"`
 	TenantOrganizationName string    `json:"tenantOrganizationName"`
 	TenantOrganizationSlug string    `json:"tenantOrganizationSlug"`
-	CloudProvider          string    `json:"cloudProvider,omitempty"`
+	CloudProvider          string    `json:"cloudProvider,omitempty"` // not in the spec; used only if present
+	TenantCloudProvider    string    `json:"tenantCloudProvider,omitempty"`
+	TenantRegion           string    `json:"tenantRegion,omitempty"`
+	TenantAPIURL           string    `json:"tenantApiUrl,omitempty"`
 	CreatedAt              time.Time `json:"createdAt"`
 	UpdatedAt              time.Time `json:"updatedAt"`
 }
@@ -70,8 +76,15 @@ func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"name":          schema.StringAttribute{Required: true, Description: "Display name of the tenant organization."},
 			"slug":          schema.StringAttribute{Required: true, Description: "URL identifier for the tenant organization. Must be unique within the parent org."},
 			"cloud_provider": schema.StringAttribute{Optional: true, Computed: true,
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
-				Description:   "Cloud provider to host the tenant in. One of: `aws`, `aws-au`, `aws-ca`, `aws-eu`, `aws-uk`, `aws-us-a`, `azure-ca`, `azure-eu`, `azure-uk`, `azure-us`, `gcp`, `gcp-us`. Defaults to the parent org's cloud provider."},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplaceIf(replaceIfKnown,
+					"Changing the cloud provider recreates the tenant.", "Changing the cloud provider recreates the tenant.")},
+				Description: "Cloud provider to host the tenant in. One of: `aws`, `aws-au`, `aws-ca`, `aws-ch`, `aws-eu`, `aws-in`, `aws-uk`, `aws-us-a`, `azure-au`, `azure-ca`, `azure-eu`, `azure-uk`, `azure-us`, `gcp`, `gcp-uk`, `gcp-us`. Defaults to the parent org's cloud provider. Sigma doesn't return this value, so it's kept as configured; see `tenant_cloud_provider` and `tenant_region` for where the tenant is hosted."},
+			"tenant_cloud_provider": schema.StringAttribute{Computed: true, Description: "Cloud provider the tenant organization is hosted on, as reported by Sigma.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"tenant_region": schema.StringAttribute{Computed: true, Description: "Region the tenant organization is hosted in, as reported by Sigma.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"tenant_api_url": schema.StringAttribute{Computed: true, Description: "Base URL of the tenant organization's REST API.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"created_at": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"updated_at": schema.StringAttribute{Computed: true},
 		},
@@ -149,7 +162,11 @@ func (r *tenantResource) Update(ctx context.Context, req resource.UpdateRequest,
 		patch.TenantOrganizationSlug = &v
 	}
 	var got tenantResp
-	if err := r.c.Do(ctx, "PATCH", "/v2/tenants/"+client.EscapeID(state.ID.ValueString()), patch, &got); err != nil {
+	method, body := "PATCH", any(patch)
+	if patch.TenantOrganizationName == nil && patch.TenantOrganizationSlug == nil {
+		method, body = "GET", nil // only cloud_provider was adopted after import; nothing to send
+	}
+	if err := r.c.Do(ctx, method, "/v2/tenants/"+client.EscapeID(state.ID.ValueString()), body, &got); err != nil {
 		resp.Diagnostics.AddError("Update tenant failed", err.Error())
 		return
 	}
@@ -177,7 +194,32 @@ func tenantToState(t *tenantResp, dst *tenantModel) {
 	dst.ParentOrgID = types.StringValue(t.ParentOrganizationID)
 	dst.Name = types.StringValue(t.TenantOrganizationName)
 	dst.Slug = types.StringValue(t.TenantOrganizationSlug)
-	dst.CloudProvider = types.StringValue(t.CloudProvider)
+	switch {
+	case t.CloudProvider != "":
+		dst.CloudProvider = types.StringValue(t.CloudProvider)
+	case dst.CloudProvider.IsUnknown() || dst.CloudProvider.ValueString() == "":
+		dst.CloudProvider = types.StringNull() // not configured and not returned; older versions stored ""
+	}
+	dst.HostCloud = optString(t.TenantCloudProvider, dst.HostCloud)
+	dst.HostRegion = optString(t.TenantRegion, dst.HostRegion)
+	dst.APIURL = optString(t.TenantAPIURL, dst.APIURL)
 	dst.CreatedAt = types.StringValue(t.CreatedAt.Format("2006-01-02T15:04:05Z07:00"))
 	dst.UpdatedAt = types.StringValue(t.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"))
+}
+
+// optString uses the server value when present, else keeps a known prior value (null if unknown).
+func optString(v string, prior types.String) types.String {
+	if v != "" {
+		return types.StringValue(v)
+	}
+	if prior.IsUnknown() {
+		return types.StringNull()
+	}
+	return prior
+}
+
+// replaceIfKnown replaces only on a real change between two known values; null, "" (older versions) and unknown never replace.
+func replaceIfKnown(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
+	resp.RequiresReplace = !req.StateValue.IsNull() && req.StateValue.ValueString() != "" &&
+		!req.PlanValue.IsUnknown() && !req.PlanValue.IsNull()
 }
