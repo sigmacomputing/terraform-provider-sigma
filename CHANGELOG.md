@@ -15,7 +15,7 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `sigma_connection`: changes to `details_json` or a setting use `PUT /v2/connections/{id}` and re-send `name` and the full `details_json`, including credentials. A rename alone still uses the deprecated `PATCH` and never re-sends credentials. `lifecycle { ignore_changes = [details_json] }` is supported for managing only the name and grants: renames work, while a settings change fails with an error instead of re-sending stale details.
+- `sigma_connection`: changes to `details_json` or a setting use `PUT /v2/connections/{id}` and re-send `name` and the full `details_json`, including credentials. A rename alone still uses the deprecated `PATCH` and never re-sends credentials. `lifecycle { ignore_changes = [details_json] }` is supported for managing only the name and grants: renames work, while a settings change fails with an error instead of re-sending stale details (unless the configured `details_json` matches what Terraform last sent).
 - `sigma_connection`: the docs cover `clickHouse` connections and the `sshTunnel`, `tlsServerName` and `jwkSetId` options inside `details_json`.
 - `sigma_user_attribute`: changing `name`, `description` or `default_value` updates the attribute in place instead of replacing it. Replacing deleted the attribute and with it every team and user assignment. Removing `default_value` or `description` clears it. If an attribute has a description set in Sigma but none in your configuration, the next plan clears it.
 - Docs: rewrote the README for end users, added a registry provider page with authentication, base URL, and rate limit sections, and corrected the `client_secret` state wording in the getting-started guide.
