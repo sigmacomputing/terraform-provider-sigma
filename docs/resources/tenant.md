@@ -39,13 +39,16 @@ resource "sigma_tenant" "beta_customer" {
 
 ### Optional
 
-- `cloud_provider` (String) Cloud provider to host the tenant in. One of: `aws`, `aws-au`, `aws-ca`, `aws-eu`, `aws-uk`, `aws-us-a`, `azure-ca`, `azure-eu`, `azure-uk`, `azure-us`, `gcp`, `gcp-us`. Defaults to the parent org's cloud provider.
+- `cloud_provider` (String) Cloud provider to host the tenant in. One of: `aws`, `aws-au`, `aws-ca`, `aws-ch`, `aws-eu`, `aws-in`, `aws-uk`, `aws-us-a`, `azure-au`, `azure-ca`, `azure-eu`, `azure-uk`, `azure-us`, `gcp`, `gcp-uk`, `gcp-us`. Defaults to the parent org's cloud provider. Sigma doesn't return this value, so it's kept as configured; see `tenant_cloud_provider` and `tenant_region` for where the tenant is hosted.
 
 ### Read-Only
 
 - `created_at` (String)
 - `id` (String) The ID of this resource.
 - `parent_org_id` (String)
+- `tenant_api_url` (String) Base URL of the tenant organization's REST API.
+- `tenant_cloud_provider` (String) Cloud provider the tenant organization is hosted on, as reported by Sigma.
+- `tenant_region` (String) Region the tenant organization is hosted in, as reported by Sigma.
 - `updated_at` (String)
 
 ## Import
