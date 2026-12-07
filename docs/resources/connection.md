@@ -5,7 +5,9 @@ subcategory: "Connections & Integrations"
 description: |-
   A Sigma data connection.
   Credentials in details_json are write-only. They are sent to Sigma on create/update but never read back — the API strips them from GET responses.
-  Importing an existing connection: details_json cannot be recovered from the server. After import, the next plan will propose to re-PATCH details_json with the value from your config (this is harmless if you have the credentials, since the PATCH just re-sends them). To suppress that diff, add lifecycle { ignore_changes = [details_json] } to the imported resource.
+  Updates re-send details_json. Sigma's update endpoint (PUT) replaces the connection's details, so every update sends name and the full details_json from your configuration, including credentials.
+  Importing an existing connection: details_json cannot be recovered from the server. After import, the next plan proposes setting details_json from your config, which re-sends the same details and is harmless. Don't suppress it with ignore_changes: later updates need details_json in state.
+  Other connection types and options: details_json is forwarded as-is, so any type or option in Sigma's API works without a provider change, including clickHouse, sshTunnel ({host, port}, for private networks), tlsServerName, and jwkSetId with useJwt = true.
   Snowflake host/account/server quirk: despite Sigma's OpenAPI listing host, account, and server as interchangeable, in practice for Snowflake the canonical field is account and Sigma appends .snowflakecomputing.com server-side. Pass the raw <orgname>-<accountname> form (no FQDN suffix) — passing the FQDN double-appends and fails with Could not connect to host. server works as a synonym for account; host is rejected.
   Azure SQL DB / SQL Server is not currently API-manageable. Sigma's UI distinguishes Azure SQL DB (EngineEdition 5) from SQL Server 2022 (EngineEditions 1–4 with ProductMajorVersion 16.x, or 8 for Managed Instance) as two distinct connection types, but the public REST API exposes only type: "sqlserver". Posting to /v2/connections with this type returns Could not connect to database even with valid creds and an open firewall — Sigma's API is likely routing the request to the SQL Server 2022 driver regardless of the target's EngineEdition. Tracked at SIG-99778. Workaround: create SQL Server connections in the Sigma UI; this provider can manage everything else (members, teams, grants on those connections, etc.) while the API gap is closed.
   Starburst / Trino / Presto is not exposed by Sigma's public REST API. Despite UI support, POST /v2/connections rejects these type values at schema validation. Tracked at SIG-99778.
@@ -17,7 +19,11 @@ A Sigma data connection.
 
 **Credentials in `details_json` are write-only.** They are sent to Sigma on create/update but never read back — the API strips them from GET responses.
 
-**Importing an existing connection:** `details_json` cannot be recovered from the server. After import, the next plan will propose to re-PATCH `details_json` with the value from your config (this is harmless if you have the credentials, since the PATCH just re-sends them). To suppress that diff, add `lifecycle { ignore_changes = [details_json] }` to the imported resource.
+**Updates re-send `details_json`.** Sigma's update endpoint (PUT) replaces the connection's details, so every update sends `name` and the full `details_json` from your configuration, including credentials.
+
+**Importing an existing connection:** `details_json` cannot be recovered from the server. After import, the next plan proposes setting `details_json` from your config, which re-sends the same details and is harmless. Don't suppress it with `ignore_changes`: later updates need `details_json` in state.
+
+**Other connection types and options:** `details_json` is forwarded as-is, so any type or option in Sigma's API works without a provider change, including `clickHouse`, `sshTunnel` (`{host, port}`, for private networks), `tlsServerName`, and `jwkSetId` with `useJwt = true`.
 
 **Snowflake host/account/server quirk:** despite Sigma's OpenAPI listing `host`, `account`, and `server` as interchangeable, in practice for Snowflake the canonical field is `account` and Sigma appends `.snowflakecomputing.com` server-side. Pass the raw `<orgname>-<accountname>` form (no FQDN suffix) — passing the FQDN double-appends and fails with `Could not connect to host`. `server` works as a synonym for `account`; `host` is rejected.
 
@@ -102,6 +108,14 @@ resource "sigma_connection_path_grant" "raw_orders_team_usage" {
 
 - `details_json` (String, Sensitive) JSON-encoded connection details object per Sigma's POST /v2/connections oneOf schema. Write-only: never returned by GET, so refresh leaves the state value unchanged (no drift detection on this field). For Snowflake, set `account` to the raw `<orgname>-<accountname>` (Sigma appends `.snowflakecomputing.com`). For Snowflake OAuth connections, set `roleSwitching` (`allRoles` or `disabled`) inside this blob to control whether users may switch roles when running queries; the configured value is surfaced read-only on `role_switching`.
 - `name` (String) Connection name.
+
+### Optional
+
+- `catalog_pool_size` (Number) Maximum concurrent queries for catalog workloads. Defaults to Sigma's setting when unset.
+- `result_pool_size` (Number) Maximum concurrent queries for result cache workloads. Defaults to Sigma's setting when unset.
+- `schedule_pool_size` (Number) Maximum concurrent queries for scheduled workloads. Defaults to Sigma's setting when unset.
+- `timeout_secs` (Number) Default query timeout, in seconds. Defaults to Sigma's setting when unset.
+- `use_friendly_names` (Boolean) Whether Sigma shows friendly names for tables and columns. Defaults to Sigma's setting when unset.
 
 ### Read-Only
 

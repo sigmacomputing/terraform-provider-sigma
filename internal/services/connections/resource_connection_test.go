@@ -21,7 +21,7 @@ func TestAccConnection_basic(t *testing.T) {
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccConnectionConfig(name, account, user, privateKey),
+				Config: testAccConnectionConfig(name, account, user, privateKey, ""),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("sigma_connection.test", "name", name),
 					resource.TestCheckResourceAttr("sigma_connection.test", "type", "snowflake"),
@@ -33,8 +33,17 @@ func TestAccConnection_basic(t *testing.T) {
 				),
 			},
 			{
-				Config: testAccConnectionConfig(name+"-renamed", account, user, privateKey),
-				Check:  resource.TestCheckResourceAttr("sigma_connection.test", "name", name+"-renamed"),
+				// Rename + settings go through PUT, which re-sends details_json.
+				Config: testAccConnectionConfig(name+"-renamed", account, user, privateKey, `
+  timeout_secs       = 600
+  use_friendly_names = false
+  schedule_pool_size = 5`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("sigma_connection.test", "name", name+"-renamed"),
+					resource.TestCheckResourceAttr("sigma_connection.test", "timeout_secs", "600"),
+					resource.TestCheckResourceAttr("sigma_connection.test", "use_friendly_names", "false"),
+					resource.TestCheckResourceAttr("sigma_connection.test", "schedule_pool_size", "5"),
+				),
 			},
 			{
 				ResourceName:            "sigma_connection.test",
@@ -46,10 +55,10 @@ func TestAccConnection_basic(t *testing.T) {
 	})
 }
 
-func testAccConnectionConfig(name, account, user, privateKey string) string {
+func testAccConnectionConfig(name, account, user, privateKey, extra string) string {
 	return fmt.Sprintf(`
 resource "sigma_connection" "test" {
-  name = %q
+  name = %q%s
   details_json = jsonencode({
     type       = "snowflake"
     authType   = "key-pair"
@@ -58,5 +67,5 @@ resource "sigma_connection" "test" {
     privateKey = %q
   })
 }
-`, name, account, user, privateKey)
+`, name, extra, account, user, privateKey)
 }

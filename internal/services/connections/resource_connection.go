@@ -16,8 +16,7 @@
 //     details_json; we leave the user's last-applied value in state.
 //
 //   - Importing an existing connection populates id/name/type/etc. from GET
-//     but leaves details_json blank, so the next plan proposes a re-PATCH.
-//     Document `lifecycle { ignore_changes = [details_json] }` to suppress.
+//     but leaves details_json blank, so the next plan re-sends it from config.
 //
 //   - For Snowflake, the canonical field inside details is `account` (or
 //     `server`, which works as a synonym). `host` is REJECTED for Snowflake
@@ -25,8 +24,8 @@
 //     `.snowflakecomputing.com` server-side, so pass the raw `<org>-<acct>`
 //     form, never the FQDN.
 //
-//   - PATCH accepts partial bodies. Updating only `name` works without
-//     re-sending `details`.
+//   - Updates use PUT (PATCH is deprecated). PUT requires `name` and the
+//     full `details` on every call, so details_json must be in the plan.
 //
 //   - Verified types via real warehouses: snowflake, databricks, postgres,
 //     bigQuery, mysql. Redshift and alloydb verified protocol-compatibly via
@@ -43,6 +42,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -72,6 +73,11 @@ type connectionModel struct {
 	RoleSwitching  types.String `tfsdk:"role_switching"`
 	IsSample       types.Bool   `tfsdk:"is_sample"`
 	IsAuditLog     types.Bool   `tfsdk:"is_audit_log"`
+	SchedulePool   types.Int64  `tfsdk:"schedule_pool_size"`
+	CatalogPool    types.Int64  `tfsdk:"catalog_pool_size"`
+	ResultPool     types.Int64  `tfsdk:"result_pool_size"`
+	TimeoutSecs    types.Int64  `tfsdk:"timeout_secs"`
+	FriendlyNames  types.Bool   `tfsdk:"use_friendly_names"`
 	CreatedAt      types.String `tfsdk:"created_at"`
 	UpdatedAt      types.String `tfsdk:"updated_at"`
 }
@@ -86,7 +92,11 @@ func (r *connectionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 
 **Credentials in ` + "`details_json`" + ` are write-only.** They are sent to Sigma on create/update but never read back — the API strips them from GET responses.
 
-**Importing an existing connection:** ` + "`details_json`" + ` cannot be recovered from the server. After import, the next plan will propose to re-PATCH ` + "`details_json`" + ` with the value from your config (this is harmless if you have the credentials, since the PATCH just re-sends them). To suppress that diff, add ` + "`lifecycle { ignore_changes = [details_json] }`" + ` to the imported resource.
+**Updates re-send ` + "`details_json`" + `.** Sigma's update endpoint (PUT) replaces the connection's details, so every update sends ` + "`name`" + ` and the full ` + "`details_json`" + ` from your configuration, including credentials.
+
+**Importing an existing connection:** ` + "`details_json`" + ` cannot be recovered from the server. After import, the next plan proposes setting ` + "`details_json`" + ` from your config, which re-sends the same details and is harmless. Don't suppress it with ` + "`ignore_changes`" + `: later updates need ` + "`details_json`" + ` in state.
+
+**Other connection types and options:** ` + "`details_json`" + ` is forwarded as-is, so any type or option in Sigma's API works without a provider change, including ` + "`clickHouse`" + `, ` + "`sshTunnel`" + ` (` + "`{host, port}`" + `, for private networks), ` + "`tlsServerName`" + `, and ` + "`jwkSetId`" + ` with ` + "`useJwt = true`" + `.
 
 **Snowflake host/account/server quirk:** despite Sigma's OpenAPI listing ` + "`host`, `account`, and `server`" + ` as interchangeable, in practice for Snowflake the canonical field is ` + "`account`" + ` and Sigma appends ` + "`.snowflakecomputing.com`" + ` server-side. Pass the raw ` + "`<orgname>-<accountname>`" + ` form (no FQDN suffix) — passing the FQDN double-appends and fails with ` + "`Could not connect to host`" + `. ` + "`server`" + ` works as a synonym for ` + "`account`" + `; ` + "`host`" + ` is rejected.
 
@@ -113,6 +123,21 @@ func (r *connectionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Description: "JWK set signing JWT bearer assertions for this connection, if any. Read-only — set it via `jwkSetId` (with `useJwt = true`) inside `details_json`."},
 			"role_switching": schema.StringAttribute{Computed: true,
 				Description: "For Snowflake OAuth connections, whether users may switch roles when running queries (`allRoles` or `disabled`). Read-only — set it via `roleSwitching` inside `details_json`. Empty for non-Snowflake-OAuth connections."},
+			"schedule_pool_size": schema.Int64Attribute{Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+				Description:   "Maximum concurrent queries for scheduled workloads. Defaults to Sigma's setting when unset."},
+			"catalog_pool_size": schema.Int64Attribute{Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+				Description:   "Maximum concurrent queries for catalog workloads. Defaults to Sigma's setting when unset."},
+			"result_pool_size": schema.Int64Attribute{Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+				Description:   "Maximum concurrent queries for result cache workloads. Defaults to Sigma's setting when unset."},
+			"timeout_secs": schema.Int64Attribute{Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+				Description:   "Default query timeout, in seconds. Defaults to Sigma's setting when unset."},
+			"use_friendly_names": schema.BoolAttribute{Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				Description:   "Whether Sigma shows friendly names for tables and columns. Defaults to Sigma's setting when unset."},
 			"is_sample":    schema.BoolAttribute{Computed: true},
 			"is_audit_log": schema.BoolAttribute{Computed: true},
 			"created_at":   schema.StringAttribute{Computed: true},
@@ -140,14 +165,9 @@ func (r *connectionResource) Create(ctx context.Context, req resource.CreateRequ
 		return
 	}
 
-	var details any
-	if err := json.Unmarshal([]byte(plan.DetailsJSON.ValueString()), &details); err != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("details_json"), "Invalid JSON", err.Error())
+	body, ok := buildBody(plan, resp.Diagnostics.AddAttributeError)
+	if !ok {
 		return
-	}
-	body := map[string]any{
-		"name":    plan.Name.ValueString(),
-		"details": details,
 	}
 	var got connection
 	if err := r.c.Do(ctx, "POST", "/v2/connections", body, &got); err != nil {
@@ -185,23 +205,19 @@ func (r *connectionResource) Update(ctx context.Context, req resource.UpdateRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	body := map[string]any{}
-	if plan.Name.ValueString() != state.Name.ValueString() {
-		body["name"] = plan.Name.ValueString()
+	if plan.DetailsJSON.IsNull() || plan.DetailsJSON.IsUnknown() || plan.DetailsJSON.ValueString() == "" {
+		resp.Diagnostics.AddAttributeError(path.Root("details_json"), "details_json required to update",
+			"Sigma's connection update (PUT) replaces the connection details, so details_json must be set. "+
+				"If you added ignore_changes = [details_json] after an import, remove it and apply once.")
+		return
 	}
-	if plan.DetailsJSON.ValueString() != state.DetailsJSON.ValueString() {
-		var details any
-		if err := json.Unmarshal([]byte(plan.DetailsJSON.ValueString()), &details); err != nil {
-			resp.Diagnostics.AddAttributeError(path.Root("details_json"), "Invalid JSON", err.Error())
-			return
-		}
-		body["details"] = details
+	body, ok := buildBody(plan, resp.Diagnostics.AddAttributeError)
+	if !ok {
+		return
 	}
-	if len(body) > 0 {
-		if err := r.c.Do(ctx, "PATCH", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), body, nil); err != nil {
-			resp.Diagnostics.AddError("Update connection failed", err.Error())
-			return
-		}
+	if err := r.c.Do(ctx, "PUT", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), body, nil); err != nil {
+		resp.Diagnostics.AddError("Update connection failed", err.Error())
+		return
 	}
 	var got connection
 	if err := r.c.Do(ctx, "GET", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), nil, &got); err != nil {
@@ -238,9 +254,71 @@ func connToState(c *connection, dst *connectionModel) {
 	dst.RoleSwitching = types.StringValue(c.RoleSwitching)
 	dst.IsSample = types.BoolValue(c.IsSample)
 	dst.IsAuditLog = types.BoolValue(c.IsAuditLog)
+	var pool poolSizes
+	if c.PoolSizes != nil {
+		pool = *c.PoolSizes
+	}
+	dst.SchedulePool = intOr(pool.SchedulePoolSize, dst.SchedulePool)
+	dst.CatalogPool = intOr(pool.CatalogPoolSize, dst.CatalogPool)
+	dst.ResultPool = intOr(pool.ResultPoolSize, dst.ResultPool)
+	var timeout *float64
+	if c.Timeout != nil {
+		timeout = c.Timeout.Default
+	}
+	dst.TimeoutSecs = intOr(timeout, dst.TimeoutSecs)
+	switch {
+	case c.FriendlyName != nil:
+		dst.FriendlyNames = types.BoolValue(*c.FriendlyName)
+	case dst.FriendlyNames.IsUnknown():
+		dst.FriendlyNames = types.BoolNull()
+	}
 	dst.CreatedAt = types.StringValue(c.CreatedAt.Format("2006-01-02T15:04:05Z07:00"))
 	dst.UpdatedAt = types.StringValue(c.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"))
 	// Note: details_json is not refreshed from the API (credentials aren't returned).
 	// State retains the user's last-applied JSON. Drift in non-credential fields is
 	// undetected by design; users can change them and re-apply.
+}
+
+// buildBody assembles the POST/PUT body; settings are sent only when configured.
+func buildBody(plan connectionModel, addErr func(path.Path, string, string)) (map[string]any, bool) {
+	var details any
+	if err := json.Unmarshal([]byte(plan.DetailsJSON.ValueString()), &details); err != nil {
+		addErr(path.Root("details_json"), "Invalid JSON", err.Error())
+		return nil, false
+	}
+	body := map[string]any{
+		"name":    plan.Name.ValueString(),
+		"details": details,
+	}
+	pool := map[string]any{}
+	for key, v := range map[string]types.Int64{
+		"schedulePoolSize": plan.SchedulePool,
+		"catalogPoolSize":  plan.CatalogPool,
+		"resultPoolSize":   plan.ResultPool,
+	} {
+		if !v.IsNull() && !v.IsUnknown() {
+			pool[key] = v.ValueInt64()
+		}
+	}
+	if len(pool) > 0 {
+		body["poolSizes"] = pool
+	}
+	if !plan.TimeoutSecs.IsNull() && !plan.TimeoutSecs.IsUnknown() {
+		body["timeoutSecs"] = plan.TimeoutSecs.ValueInt64()
+	}
+	if !plan.FriendlyNames.IsNull() && !plan.FriendlyNames.IsUnknown() {
+		body["useFriendlyNames"] = plan.FriendlyNames.ValueBool()
+	}
+	return body, true
+}
+
+// intOr uses the server value when present, else keeps a known prior value (null if unknown).
+func intOr(server *float64, prior types.Int64) types.Int64 {
+	if server != nil {
+		return types.Int64Value(int64(*server))
+	}
+	if prior.IsUnknown() {
+		return types.Int64Null()
+	}
+	return prior
 }
