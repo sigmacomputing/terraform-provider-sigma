@@ -42,7 +42,7 @@ resource "sigma_user_attribute_user_assignment" "alice_region" {
 ### Optional
 
 - `default_value` (String, Sensitive) Default string value applied when neither team nor user assignment matches. Marked Sensitive because UA values commonly carry tenant IDs, region scopes, or PII-adjacent identifiers used for row-level security.
-- `description` (String) Human-readable description.
+- `description` (String) Human-readable description. Removing it clears the description in Sigma.
 
 ### Read-Only
 

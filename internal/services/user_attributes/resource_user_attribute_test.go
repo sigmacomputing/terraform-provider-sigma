@@ -42,6 +42,14 @@ func TestAccUserAttribute_basic(t *testing.T) {
 				Check:  resource.TestCheckNoResourceAttr("sigma_user_attribute.test", "default_value"),
 			},
 			{
+				// Removing description clears it in place.
+				Config: fmt.Sprintf("resource \"sigma_user_attribute\" \"test\" {\n  name = %q\n}\n", name+"_renamed"),
+				Check:  resource.TestCheckResourceAttr("sigma_user_attribute.test", "description", ""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("sigma_user_attribute.test", plancheck.ResourceActionUpdate)},
+				},
+			},
+			{
 				ResourceName:      "sigma_user_attribute.test",
 				ImportState:       true,
 				ImportStateVerify: true,

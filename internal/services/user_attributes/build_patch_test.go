@@ -32,4 +32,10 @@ func TestBuildPatch(t *testing.T) {
 	if v, ok := p["defaultValue"]; !ok || v != nil {
 		t.Errorf("removed default must be sent as null, got %v", p)
 	}
+
+	plan = state
+	plan.Description = types.StringValue("")
+	if p := buildPatch(plan, state); p["description"] != "" || len(p) != 1 {
+		t.Errorf("removed description must be sent as empty, got %v", p)
+	}
 }

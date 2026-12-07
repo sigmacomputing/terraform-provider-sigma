@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -54,17 +55,18 @@ func (r *uaResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *r
 				Description: "Attribute name. Used by Sigma when querying datasets and applying RLS rules.",
 			},
 			"description": schema.StringAttribute{
-				Optional:      true,
-				Computed:      true,
-				Description:   "Human-readable description.",
-				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Optional:    true,
+				Computed:    true,
+				Default:     stringdefault.StaticString(""),
+				Description: "Human-readable description. Removing it clears the description in Sigma.",
 			},
 			"default_value": schema.StringAttribute{
 				Optional:    true,
 				Sensitive:   true,
 				Description: "Default string value applied when neither team nor user assignment matches. Marked Sensitive because UA values commonly carry tenant IDs, region scopes, or PII-adjacent identifiers used for row-level security.",
 			},
-			"created_at": schema.StringAttribute{Computed: true},
+			"created_at": schema.StringAttribute{Computed: true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"updated_at": schema.StringAttribute{Computed: true},
 		},
 	}
@@ -186,7 +188,7 @@ func buildPatch(plan, state uaModel) map[string]any {
 	if !plan.Name.Equal(state.Name) {
 		patch["userAttributeName"] = plan.Name.ValueString()
 	}
-	if !plan.Description.IsUnknown() && !plan.Description.IsNull() && !plan.Description.Equal(state.Description) {
+	if !plan.Description.IsUnknown() && !plan.Description.Equal(state.Description) {
 		patch["description"] = plan.Description.ValueString()
 	}
 	if !plan.DefaultValue.Equal(state.DefaultValue) {
