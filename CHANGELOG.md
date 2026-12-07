@@ -9,17 +9,17 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `sigma_tenant`: new computed `tenant_cloud_provider`, `tenant_region` and `tenant_api_url`, as reported by Sigma.
-- `sigma_api_connector_credential`: new computed `credential_revision`. If the secret is changed outside Terraform, the next plan re-applies `credential_json`; updates fail instead of overwriting a newer change.
-
-### Fixed
-
-- `sigma_tenant`: `cloud_provider` keeps its configured value. Sigma doesn't return it, so it was read back empty, which caused errors after apply and a replacement after import. The docs list the new `aws-ch`, `aws-in` and `gcp-uk` regions and the missing `azure-au`.
-- `sigma_api_connector_credential`: the `allowlist` description no longer suggests `"*"`, which Sigma rejects.
+- `sigma_api_connector_credential`: new computed `credential_revision`. If the secret is changed outside Terraform, the next plan re-applies `credential_json`; updates fail instead of overwriting a newer change. OAuth authorization-code/password and secret-manager credentials, which Sigma only lets you change in the UI, are excluded.
 
 ### Changed
 
 - Docs: rewrote the README for end users, added a registry provider page with authentication, base URL, and rate limit sections, and corrected the `client_secret` state wording in the getting-started guide.
 - The provider description now covers the full set of managed areas.
+
+### Fixed
+
+- `sigma_tenant`: renaming a tenant (or changing its slug) no longer plans a destroy and recreate of the tenant organization when `cloud_provider` isn't set. `cloud_provider` keeps its configured value: Sigma doesn't return it, so it was read back empty, which also caused errors after apply and a replacement after import. The docs list the new `aws-ch`, `aws-in` and `gcp-uk` regions and the missing `azure-au`.
+- `sigma_api_connector_credential`: the `allowlist` description no longer suggests `"*"`, which Sigma rejects.
 
 ## v0.16.2
 

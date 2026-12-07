@@ -3,12 +3,12 @@
 page_title: "sigma_api_connector_credential Resource - terraform-provider-sigma"
 subcategory: "Connections & Integrations"
 description: |-
-  An API-connector credential: outbound auth Sigma uses when an sigma_api_connector calls an external HTTP endpoint. Distinct from sigma_api_credential (which is OAuth for Sigma's own REST API). The secret in credential_json is write-only — sent on create/update but never returned by the API. Out-of-band changes are detected through credential_revision: if the secret is changed outside Terraform, the next plan re-applies credential_json.
+  An API-connector credential: outbound auth Sigma uses when an sigma_api_connector calls an external HTTP endpoint. Distinct from sigma_api_credential (which is OAuth for Sigma's own REST API). The secret in credential_json is write-only — sent on create/update but never returned by the API. Out-of-band changes are detected through credential_revision: if the secret is changed outside Terraform, the next plan re-applies credential_json. This doesn't apply to OAuth authorization-code or password credentials, or secrets from a secret manager, which Sigma only lets you change in the UI. It also starts only once Sigma reports a revision for the credential.
 ---
 
 # sigma_api_connector_credential (Resource)
 
-An API-connector credential: outbound auth Sigma uses when an `sigma_api_connector` calls an external HTTP endpoint. Distinct from `sigma_api_credential` (which is OAuth for Sigma's own REST API). The secret in `credential_json` is **write-only** — sent on create/update but never returned by the API. Out-of-band changes are detected through `credential_revision`: if the secret is changed outside Terraform, the next plan re-applies `credential_json`.
+An API-connector credential: outbound auth Sigma uses when an `sigma_api_connector` calls an external HTTP endpoint. Distinct from `sigma_api_credential` (which is OAuth for Sigma's own REST API). The secret in `credential_json` is **write-only** — sent on create/update but never returned by the API. Out-of-band changes are detected through `credential_revision`: if the secret is changed outside Terraform, the next plan re-applies `credential_json`. This doesn't apply to OAuth authorization-code or password credentials, or secrets from a secret manager, which Sigma only lets you change in the UI. It also starts only once Sigma reports a revision for the credential.
 
 ## Example Usage
 

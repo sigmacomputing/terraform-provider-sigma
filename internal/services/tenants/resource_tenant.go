@@ -76,7 +76,7 @@ func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"name":          schema.StringAttribute{Required: true, Description: "Display name of the tenant organization."},
 			"slug":          schema.StringAttribute{Required: true, Description: "URL identifier for the tenant organization. Must be unique within the parent org."},
 			"cloud_provider": schema.StringAttribute{Optional: true, Computed: true,
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplaceIf(replaceIfKnown,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplaceIf(replaceIfKnown,
 					"Changing the cloud provider recreates the tenant.", "Changing the cloud provider recreates the tenant.")},
 				Description: "Cloud provider to host the tenant in. One of: `aws`, `aws-au`, `aws-ca`, `aws-ch`, `aws-eu`, `aws-in`, `aws-uk`, `aws-us-a`, `azure-au`, `azure-ca`, `azure-eu`, `azure-uk`, `azure-us`, `gcp`, `gcp-uk`, `gcp-us`. Defaults to the parent org's cloud provider. Sigma doesn't return this value, so it's kept as configured; see `tenant_cloud_provider` and `tenant_region` for where the tenant is hosted."},
 			"tenant_cloud_provider": schema.StringAttribute{Computed: true, Description: "Cloud provider the tenant organization is hosted on, as reported by Sigma.",
@@ -194,26 +194,32 @@ func tenantToState(t *tenantResp, dst *tenantModel) {
 	dst.ParentOrgID = types.StringValue(t.ParentOrganizationID)
 	dst.Name = types.StringValue(t.TenantOrganizationName)
 	dst.Slug = types.StringValue(t.TenantOrganizationSlug)
-	if t.CloudProvider != "" {
+	switch {
+	case t.CloudProvider != "":
 		dst.CloudProvider = types.StringValue(t.CloudProvider)
-	} else if dst.CloudProvider.IsUnknown() {
-		dst.CloudProvider = types.StringNull() // not configured and not returned
+	case dst.CloudProvider.IsUnknown() || dst.CloudProvider.ValueString() == "":
+		dst.CloudProvider = types.StringNull() // not configured and not returned; older versions stored ""
 	}
-	dst.HostCloud = optString(t.TenantCloudProvider)
-	dst.HostRegion = optString(t.TenantRegion)
-	dst.APIURL = optString(t.TenantAPIURL)
+	dst.HostCloud = optString(t.TenantCloudProvider, dst.HostCloud)
+	dst.HostRegion = optString(t.TenantRegion, dst.HostRegion)
+	dst.APIURL = optString(t.TenantAPIURL, dst.APIURL)
 	dst.CreatedAt = types.StringValue(t.CreatedAt.Format("2006-01-02T15:04:05Z07:00"))
 	dst.UpdatedAt = types.StringValue(t.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"))
 }
 
-func optString(v string) types.String {
-	if v == "" {
+// optString uses the server value when present, else keeps a known prior value (null if unknown).
+func optString(v string, prior types.String) types.String {
+	if v != "" {
+		return types.StringValue(v)
+	}
+	if prior.IsUnknown() {
 		return types.StringNull()
 	}
-	return types.StringValue(v)
+	return prior
 }
 
-// replaceIfKnown skips replacement when state has no value (after import Sigma can't tell us the original).
+// replaceIfKnown replaces only on a real change between two known values; null, "" (older versions) and unknown never replace.
 func replaceIfKnown(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
-	resp.RequiresReplace = !req.StateValue.IsNull()
+	resp.RequiresReplace = !req.StateValue.IsNull() && req.StateValue.ValueString() != "" &&
+		!req.PlanValue.IsUnknown() && !req.PlanValue.IsNull()
 }

@@ -26,3 +26,17 @@ func TestSecretChangedOutOfBand(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIUpdatable(t *testing.T) {
+	plain := types.StringValue(`{"authMethod":"basic","basic":{"username":"u","password":"p"}}`)
+	managed := types.StringValue(`{"authMethod":"basic","basic":{"username":"u","password":{"secretManagerId":"s","secretId":"x"}}}`)
+	if !apiUpdatable("basic", plain) {
+		t.Error("basic with a literal secret should be updatable")
+	}
+	if apiUpdatable("oAuthAuthorizationCode", plain) || apiUpdatable("oAuthPasswordCredentials", plain) {
+		t.Error("OAuth-flow credentials are UI-managed")
+	}
+	if apiUpdatable("basic", managed) {
+		t.Error("secret-manager credentials can't be updated via the API")
+	}
+}
