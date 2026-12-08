@@ -310,6 +310,24 @@ func TestAccDrift_workspaceGrantDisappears(t *testing.T) {
 	})
 }
 
+// Deleting the workspace archives it; plan and the final destroy must still succeed.
+func TestAccDrift_workspaceGrantParentArchived(t *testing.T) {
+	wsName := acctest.AccRandName("drift-wsg-arch-ws")
+	teamName := acctest.AccRandName("drift-wsg-arch-team")
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.PreCheck(t) },
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: driftWorkspaceGrantConfig(wsName, teamName, "view"),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttrSet("sigma_workspace_grant.drift", "grant_id"),
+				deleteOutOfBandByID(t, "sigma_workspace.drift_parent", "/v2/workspaces/%s"),
+			),
+			ExpectNonEmptyPlan: true,
+		}},
+	})
+}
+
 type grantEntry struct {
 	GrantID    string `json:"grantId"`
 	Permission string `json:"permission"`
