@@ -75,7 +75,7 @@ func (r *folderResource) Metadata(_ context.Context, req resource.MetadataReques
 
 func (r *folderResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "A folder in Sigma's file system. Folders can be nested inside workspaces or other folders via `parent_id`. Deleting a folder archives it — content is preserved and can be restored.",
+		Description: "A folder in Sigma's file system. Folders can be nested inside workspaces or other folders via `parent_id`. Deleting a folder archives it in Sigma rather than removing it permanently. The provider can't restore an archived folder.",
 		Attributes: map[string]schema.Attribute{
 			"id":     schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"url_id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
@@ -141,7 +141,11 @@ func (r *folderResource) Read(ctx context.Context, req resource.ReadRequest, res
 	}
 	var got folderFile
 	if err := r.c.Do(ctx, "GET", "/v2/files/"+client.EscapeID(state.ID.ValueString()), nil, &got); err != nil {
-		if client.IsNotFound(err) || client.IsArchived(err) {
+		if client.IsArchived(err) {
+			warnFolderArchived(ctx, resp, state.ID.ValueString())
+			return
+		}
+		if client.IsNotFound(err) {
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -151,11 +155,17 @@ func (r *folderResource) Read(ctx context.Context, req resource.ReadRequest, res
 	// A deleted folder is archived, but GET /v2/files/{id} still returns 200 with
 	// isArchived=true. Treat that as "gone" so out-of-band deletion surfaces as drift.
 	if got.IsArchived {
-		resp.State.RemoveResource(ctx)
+		warnFolderArchived(ctx, resp, state.ID.ValueString())
 		return
 	}
 	folderToState(&got, &state)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+func warnFolderArchived(ctx context.Context, resp *resource.ReadResponse, id string) {
+	resp.Diagnostics.AddWarning("Folder archived",
+		"Folder "+id+" is archived in Sigma. Removing it from state.")
+	resp.State.RemoveResource(ctx)
 }
 
 func (r *folderResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -191,14 +201,14 @@ func (r *folderResource) Update(ctx context.Context, req resource.UpdateRequest,
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-// Delete archives the folder. Content is preserved and can be restored via the Sigma UI.
+// Delete archives the folder.
 func (r *folderResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var state folderModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.c.Do(ctx, "DELETE", "/v2/files/"+client.EscapeID(state.ID.ValueString()), nil, nil); err != nil && !client.IsNotFound(err) {
+	if err := r.c.Do(ctx, "DELETE", "/v2/files/"+client.EscapeID(state.ID.ValueString()), nil, nil); err != nil && !client.IsNotFound(err) && !client.IsArchived(err) {
 		resp.Diagnostics.AddError("Delete folder failed", err.Error())
 	}
 }

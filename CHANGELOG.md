@@ -6,6 +6,11 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Fixed
+
+- `sigma_team`: changing only `description` (or `name`) failed with `400 Expecting "public" | "private" at visibility` when `visibility` wasn't set, because an empty visibility was sent. Unset `visibility` and `description` now keep the team's current values.
+- `sigma_workspace_grant`: a workspace deleted (archived) in Sigma made `terraform plan` and `destroy` fail with `409 ... archived (code=inode_archived)` on "List workspace grants". The grant is now treated as removed, with a warning, so plan proposes recreating it and destroy skips it. `sigma_workspace` and `sigma_folder` warn the same way when they find their workspace or folder archived, and `sigma_folder` destroy tolerates an archived folder.
+
 ## v0.17.0
 
 ### Upgrade notes
