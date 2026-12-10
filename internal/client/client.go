@@ -65,6 +65,10 @@ type Client struct {
 	listMu    sync.Mutex
 	listCache map[string]any
 	listLocks map[string]*sync.Mutex
+
+	// writeLocks serializes writes per key (see keylock.go).
+	writeMu    sync.Mutex
+	writeLocks map[string]*sync.Mutex
 }
 
 func New(ctx context.Context, cfg Config) (*Client, error) {

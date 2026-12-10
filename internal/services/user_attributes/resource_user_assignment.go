@@ -74,6 +74,20 @@ func (r *userAssignmentResource) Configure(_ context.Context, req resource.Confi
 	r.c = c
 }
 
+// upsert POSTs the assignment and confirms it landed (POST overwrites a value).
+func (r *userAssignmentResource) upsert(ctx context.Context, plan *userAssignmentModel) error {
+	uaID, userID, val := plan.UserAttributeID.ValueString(), plan.UserID.ValueString(), plan.Value.ValueString()
+	p := "/v2/user-attributes/" + client.EscapeID(uaID) + "/users"
+	body := assignmentsBody[userAssignment]{Assignments: []userAssignment{{UserID: userID, Value: defaultValue{Val: val, Type: "string"}}}}
+	defer client.InvalidateList(r.c, uaUsersKey(uaID))
+	return writeAssignment(ctx, r.c, uaID,
+		func() error { return r.c.Do(ctx, "POST", p, body, nil) },
+		func() (bool, error) {
+			all, err := client.ListAllPaged[userAssignment](ctx, r.c, p, url.Values{})
+			return hasValue(all, func(a userAssignment) (string, string) { return a.UserID, a.Value.Val }, userID, val), err
+		})
+}
+
 func (r *userAssignmentResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan userAssignmentModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -81,11 +95,7 @@ func (r *userAssignmentResource) Create(ctx context.Context, req resource.Create
 		return
 	}
 	uaID := plan.UserAttributeID.ValueString()
-	body := assignmentsBody[userAssignment]{
-		Assignments: []userAssignment{{UserID: plan.UserID.ValueString(), Value: defaultValue{Val: plan.Value.ValueString(), Type: "string"}}},
-	}
-	defer client.InvalidateList(r.c, uaUsersKey(uaID))
-	if err := r.c.Do(ctx, "POST", "/v2/user-attributes/"+client.EscapeID(uaID)+"/users", body, nil); err != nil {
+	if err := r.upsert(ctx, &plan); err != nil {
 		resp.Diagnostics.AddError("Assign user attribute to user failed", err.Error())
 		return
 	}
@@ -129,12 +139,7 @@ func (r *userAssignmentResource) Update(ctx context.Context, req resource.Update
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	uaID := plan.UserAttributeID.ValueString()
-	body := assignmentsBody[userAssignment]{
-		Assignments: []userAssignment{{UserID: plan.UserID.ValueString(), Value: defaultValue{Val: plan.Value.ValueString(), Type: "string"}}},
-	}
-	defer client.InvalidateList(r.c, uaUsersKey(uaID))
-	if err := r.c.Do(ctx, "POST", "/v2/user-attributes/"+client.EscapeID(uaID)+"/users", body, nil); err != nil {
+	if err := r.upsert(ctx, &plan); err != nil {
 		resp.Diagnostics.AddError("Update user assignment failed", err.Error())
 		return
 	}
@@ -151,8 +156,12 @@ func (r *userAssignmentResource) Delete(ctx context.Context, req resource.Delete
 	body.Delete = append(body.Delete, struct {
 		UserID string `json:"userId"`
 	}{UserID: state.UserID.ValueString()})
-	defer client.InvalidateList(r.c, uaUsersKey(state.UserAttributeID.ValueString()))
-	if err := r.c.Do(ctx, "PATCH", "/v2/user-attributes/"+client.EscapeID(state.UserAttributeID.ValueString())+"/users", body, nil); err != nil && !client.IsNotFound(err) {
+	uaID := state.UserAttributeID.ValueString()
+	defer client.InvalidateList(r.c, uaUsersKey(uaID))
+	err := r.c.WithKeyLock(uaWriteKey(uaID), func() error {
+		return r.c.Do(ctx, "PATCH", "/v2/user-attributes/"+client.EscapeID(uaID)+"/users", body, nil)
+	})
+	if err != nil && !client.IsNotFound(err) {
 		resp.Diagnostics.AddError("Delete user assignment failed", err.Error())
 	}
 }

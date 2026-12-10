@@ -70,15 +70,21 @@ func (r *tenantAssignmentResource) Configure(_ context.Context, req resource.Con
 	r.c = c
 }
 
-// upsert POSTs the assignment (Sigma's POST overwrites an existing value).
+// upsert POSTs the assignment and confirms it landed (POST overwrites a value).
 func (r *tenantAssignmentResource) upsert(ctx context.Context, plan *tenantAssignmentModel) error {
-	uaID := plan.UserAttributeID.ValueString()
+	uaID, tenantID, val := plan.UserAttributeID.ValueString(), plan.TenantOrganizationID.ValueString(), plan.Value.ValueString()
+	p := "/v2/user-attributes/" + client.EscapeID(uaID) + "/tenants"
 	body := assignmentsBody[tenantAssignment]{Assignments: []tenantAssignment{{
-		TenantOrganizationID: plan.TenantOrganizationID.ValueString(),
-		Value:                defaultValue{Val: plan.Value.ValueString(), Type: "string"},
+		TenantOrganizationID: tenantID,
+		Value:                defaultValue{Val: val, Type: "string"},
 	}}}
 	defer client.InvalidateList(r.c, uaTenantsKey(uaID))
-	return r.c.Do(ctx, "POST", "/v2/user-attributes/"+client.EscapeID(uaID)+"/tenants", body, nil)
+	return writeAssignment(ctx, r.c, uaID,
+		func() error { return r.c.Do(ctx, "POST", p, body, nil) },
+		func() (bool, error) {
+			all, err := client.ListAllPaged[tenantAssignment](ctx, r.c, p, url.Values{})
+			return hasValue(all, func(a tenantAssignment) (string, string) { return a.TenantOrganizationID, a.Value.Val }, tenantID, val), err
+		})
 }
 
 func (r *tenantAssignmentResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -145,7 +151,8 @@ func (r *tenantAssignmentResource) Delete(ctx context.Context, req resource.Dele
 	uaID := state.UserAttributeID.ValueString()
 	defer client.InvalidateList(r.c, uaTenantsKey(uaID))
 	p := "/v2/user-attributes/" + client.EscapeID(uaID) + "/tenants/" + client.EscapeID(state.TenantOrganizationID.ValueString())
-	if err := r.c.Do(ctx, "DELETE", p, nil, nil); err != nil && !client.IsNotFound(err) {
+	err := r.c.WithKeyLock(uaWriteKey(uaID), func() error { return r.c.Do(ctx, "DELETE", p, nil, nil) })
+	if err != nil && !client.IsNotFound(err) {
 		resp.Diagnostics.AddError("Delete tenant assignment failed", err.Error())
 	}
 }
