@@ -74,6 +74,11 @@ ID), `sigma_tenant` (needs multitenancy), `sigma_allowed_ip`, and
 - `hashicorp/go-retryablehttp` retries 429, 502, and 503 responses, and 500 and 504 responses for
   requests other than POST, with jittered exponential backoff. It honors
   `Retry-After` for up to a minute.
+- Transport errors are retried up to four times, but POSTs are retried at this
+  layer only for connection-establishment failures. A GOAWAY or lost response can
+  follow a committed create, so replaying the POST could create duplicates.
+  `net/http` still handles safe HTTP/2 retries for streams the peer explicitly
+  reports as unprocessed.
 - `internal/client` is the only package that touches `net/http`.
 
 ## Documentation
