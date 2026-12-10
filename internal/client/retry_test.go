@@ -114,3 +114,82 @@ func TestDo_FailsFastOnLongRetryAfter(t *testing.T) {
 		t.Errorf("expected 1 call (no retry), got %d", calls)
 	}
 }
+
+// Sigma answers 429 with Retry-After: 0; that must not pin retries to the minimum.
+func TestRetryBackoff_ZeroRetryAfterBacksOffExponentially(t *testing.T) {
+	resp := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": []string{"0"}}}
+	for attempt, wantMin := range []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second} {
+		got := retryBackoff(time.Second, 30*time.Second, attempt, resp)
+		if got < wantMin || got > 2*wantMin {
+			t.Errorf("attempt %d: got %v, want in [%v, %v]", attempt, got, wantMin, 2*wantMin)
+		}
+	}
+	if got := retryBackoff(time.Second, 30*time.Second, 20, resp); got > 30*time.Second || got < 15*time.Second {
+		t.Errorf("capped attempt: got %v", got)
+	}
+}
+
+func TestRetryPolicy_5xxBudgetIsPerRequest(t *testing.T) {
+	ctx := with5xxCounter(context.Background())
+	resp := &http.Response{StatusCode: http.StatusServiceUnavailable}
+	for i := 0; i < max5xxRetries; i++ {
+		if ok, _ := retryPolicy(ctx, resp, nil); !ok {
+			t.Fatalf("retry %d refused", i)
+		}
+	}
+	if ok, _ := retryPolicy(ctx, resp, nil); ok {
+		t.Fatal("5xx retried past budget")
+	}
+	// 429 is not bound by the 5xx budget.
+	if ok, _ := retryPolicy(ctx, &http.Response{StatusCode: http.StatusTooManyRequests}, nil); !ok {
+		t.Fatal("429 refused after 5xx budget spent")
+	}
+}
+
+// TestDo_Rides429Burst: a run of 429s longer than the old 4-retry budget succeeds.
+func TestDo_Rides429Burst(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls <= 7 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	c := newTestClientNoAuth(srv.URL)
+	c.http.RetryMax = maxRetries
+	applyRetryPolicy(c.http)
+	if err := c.Do(context.Background(), "POST", "/x", map[string]string{"a": "b"}, nil); err != nil {
+		t.Fatalf("want success after 429 burst, got %v", err)
+	}
+	if calls != 8 {
+		t.Errorf("calls = %d, want 8", calls)
+	}
+}
+
+// TestThrottle_429PausesOtherRequests: one 429 delays every request on the client.
+func TestThrottle_429PausesOtherRequests(t *testing.T) {
+	th := &throttle{}
+	th.observe(http.StatusTooManyRequests)
+	start := time.Now()
+	if err := th.wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < cooldownFactor/2-10*time.Millisecond {
+		t.Errorf("waited %v, want >= %v", d, cooldownFactor/2)
+	}
+	th.observe(http.StatusOK)
+	if th.strikes != 0 {
+		t.Errorf("strikes not reset on success")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	th.observe(http.StatusTooManyRequests)
+	if err := th.wait(ctx); err == nil {
+		t.Error("wait ignored cancelled ctx")
+	}
+}

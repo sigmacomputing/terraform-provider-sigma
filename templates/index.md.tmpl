@@ -40,7 +40,7 @@ The provider sends requests only to the host in `base_url`, over HTTPS, and refu
 
 ## Rate limits
 
-If Sigma responds with `429 Too Many Requests`, the provider waits and retries, honoring the `Retry-After` header for up to one minute. If the wait is longer, the request fails. The provider also retries `502` and `503` responses, and `500` and `504` responses for requests other than `POST`, with exponential backoff. If you manage many resources, reduce load with `terraform apply -parallelism=<n>`.
+If Sigma responds with `429 Too Many Requests`, the provider retries up to 10 times with jittered exponential backoff (about two minutes in total), and briefly pauses all of its requests so parallel operations back off together. A positive `Retry-After` header is honored for up to one minute; if the wait is longer, the request fails. The provider also retries `502` and `503` responses, and `500` and `504` responses for requests other than `POST`, up to 4 times. If you manage many resources, reduce load with `terraform apply -parallelism=<n>`.
 
 ## State and sensitive values
 
