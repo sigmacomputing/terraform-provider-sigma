@@ -9,6 +9,7 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - `sigma_user_attribute_team_assignment`, `sigma_user_attribute_user_assignment`, `sigma_user_attribute_tenant_assignment`: assigning one attribute to many teams, users or tenants in a single apply could lose some assignments while apply reported success. Sigma drops concurrent assignment writes to the same attribute and still returns `200`. The provider now makes these writes one at a time per attribute and reads back each one, re-sending it once if it's missing and failing with an error if it still isn't there. Writes to different attributes still run in parallel.
+- Rate limits: the provider gave up on `429 Too Many Requests` after about 4 seconds, because Sigma sends `Retry-After: 0` and every retry waited a flat second. 429s are now retried up to 10 times with jittered exponential backoff, and a 429 briefly pauses all of the provider's requests so parallel operations back off together. `5xx` and network-error retries stay at up to 4 per request.
 
 ## v0.17.0
 

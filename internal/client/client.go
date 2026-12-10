@@ -111,12 +111,13 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 	tokCtx := context.WithValue(context.Background(), oauth2.HTTPClient, &http.Client{Transport: pooled, Timeout: 30 * time.Second, CheckRedirect: sameHost})
 	tokSrc := newTokenSource(tokCtx, base, cfg.ClientID, cfg.ClientSecret)
 
-	rc.RetryMax = 4
-	rc.RetryWaitMin = 1 * time.Second
-	rc.RetryWaitMax = maxRetryAfter
+	rc.RetryMax = maxRetries
+	rc.RetryWaitMin = retryWaitMin
+	rc.RetryWaitMax = retryWaitMax
 	applyRetryPolicy(rc)
 	rc.Logger = nil // wire logging goes through tflog from Do()
-	rc.HTTPClient.Transport = &authTransport{src: tokSrc, base: pooled, scheme: baseURL.Scheme, host: baseURL.Host}
+	throttled := &throttleTransport{t: &throttle{}, base: pooled}
+	rc.HTTPClient.Transport = &authTransport{src: tokSrc, base: throttled, scheme: baseURL.Scheme, host: baseURL.Host}
 	rc.HTTPClient.Timeout = 5 * time.Minute
 	rc.HTTPClient.CheckRedirect = sameHost
 
@@ -291,7 +292,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		bodyReader = bytes.NewReader(bodyBytes)
 	}
 
-	req, err := retryablehttp.NewRequestWithContext(ctx, method, url, bodyReader)
+	req, err := retryablehttp.NewRequestWithContext(withTransientCounter(ctx), method, url, bodyReader)
 	if err != nil {
 		return fmt.Errorf("sigma: building %s %s: %w", method, url, err)
 	}

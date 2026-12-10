@@ -3,8 +3,10 @@ package client
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/hashicorp/go-retryablehttp"
@@ -15,6 +17,33 @@ var errOffOrigin = errors.New("sigma: off-origin request")
 
 // maxRetryAfter is the longest Retry-After we'll wait out by retrying.
 const maxRetryAfter = time.Minute
+
+// Retry budgets: 429s are retried patiently; 5xx and network errors give up sooner.
+const (
+	maxRetries          = 10
+	maxTransientRetries = 4
+	retryWaitMin        = 1 * time.Second
+	retryWaitMax        = 30 * time.Second
+	cooldownMax         = 30 * time.Second
+	cooldownFactor      = 500 * time.Millisecond
+)
+
+type attemptsKey struct{}
+
+// withTransientCounter gives a request its own 5xx/network-error retry counter.
+func withTransientCounter(ctx context.Context) context.Context {
+	return context.WithValue(ctx, attemptsKey{}, new(int))
+}
+
+// out of 5xx/network-error budget for this request?
+func spentTransient(ctx context.Context) bool {
+	n, ok := ctx.Value(attemptsKey{}).(*int)
+	if !ok {
+		return false
+	}
+	*n++
+	return *n > maxTransientRetries
+}
 
 // retryAfter parses Retry-After (seconds or HTTP-date).
 func retryAfter(resp *http.Response) (time.Duration, bool) {
@@ -40,9 +69,10 @@ func retryPolicy(ctx context.Context, resp *http.Response, err error) (bool, err
 	if errors.Is(err, errOffOrigin) {
 		return false, err
 	}
-	// Network error: defer to default heuristic.
+	// Network error: default heuristic, bounded by the transient budget.
 	if err != nil {
-		return retryablehttp.DefaultRetryPolicy(ctx, resp, err)
+		retry, perr := retryablehttp.DefaultRetryPolicy(ctx, resp, err)
+		return retry && !spentTransient(ctx), perr
 	}
 	if resp == nil {
 		return false, nil
@@ -54,16 +84,13 @@ func retryPolicy(ctx context.Context, resp *http.Response, err error) (bool, err
 		}
 	}
 	switch resp.StatusCode {
-	case http.StatusTooManyRequests,
-		http.StatusBadGateway,
-		http.StatusServiceUnavailable:
+	case http.StatusTooManyRequests:
 		return true, nil
-	case http.StatusGatewayTimeout:
+	case http.StatusBadGateway, http.StatusServiceUnavailable:
+		return !spentTransient(ctx), nil
+	case http.StatusGatewayTimeout, http.StatusInternalServerError:
 		// The request may have completed upstream; don't repeat a create.
-		return !isPost(resp), nil
-	case http.StatusInternalServerError:
-		// 500s in Sigma are usually transient, but a POST may have been applied.
-		return !isPost(resp), nil
+		return !isPost(resp) && !spentTransient(ctx), nil
 	}
 	return false, nil
 }
@@ -72,33 +99,100 @@ func isPost(resp *http.Response) bool {
 	return resp.Request != nil && resp.Request.Method == http.MethodPost
 }
 
-// retryBackoff respects Retry-After when the server sends it; otherwise jittered exponential.
+// retryBackoff honors a positive Retry-After; otherwise jittered exponential.
+// Sigma sends Retry-After: 0 on 429, which must not pin every retry to min.
 func retryBackoff(min, max time.Duration, attempt int, resp *http.Response) time.Duration {
 	if resp != nil {
-		if ra := resp.Header.Get("Retry-After"); ra != "" {
-			if secs, err := strconv.Atoi(ra); err == nil {
-				wait := time.Duration(secs) * time.Second
-				if wait > max {
-					return max
-				}
-				if wait < min {
-					return min
-				}
-				return wait
-			}
-			if t, err := http.ParseTime(ra); err == nil {
-				wait := time.Until(t)
-				if wait > max {
-					return max
-				}
-				if wait < min {
-					return min
-				}
-				return wait
-			}
+		if wait, ok := retryAfter(resp); ok && wait > 0 {
+			// Up to maxRetryAfter, matching what retryPolicy accepts.
+			return clamp(wait, min, maxRetryAfter)
 		}
 	}
-	return retryablehttp.DefaultBackoff(min, max, attempt, resp)
+	return jittered(min, max, attempt)
+}
+
+// jittered is "equal jitter" exponential: half fixed, half random.
+func jittered(min, max time.Duration, attempt int) time.Duration {
+	base := min
+	for i := 0; i < attempt && base < max; i++ {
+		base *= 2
+	}
+	base = clamp(base, min, max)
+	half := base / 2
+	return half + rand.N(half+1)
+}
+
+func clamp(d, min, max time.Duration) time.Duration {
+	if d > max {
+		return max
+	}
+	if d < min {
+		return min
+	}
+	return d
+}
+
+// throttle is a client-wide cooldown: after a 429 every request waits, so
+// parallel workers back off together instead of re-tripping the limit.
+type throttle struct {
+	mu      sync.Mutex
+	until   time.Time
+	strikes int
+}
+
+func (t *throttle) wait(ctx context.Context) error {
+	t.mu.Lock()
+	d := time.Until(t.until)
+	t.mu.Unlock()
+	if d <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (t *throttle) observe(status int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// Responses inside a cooldown belong to the burst that started it.
+	if time.Now().Before(t.until) {
+		return
+	}
+	if status != http.StatusTooManyRequests {
+		if status < 400 {
+			t.strikes = 0
+		}
+		return
+	}
+	t.strikes++
+	d := clamp(cooldownFactor<<min(t.strikes-1, 6), cooldownFactor, cooldownMax)
+	d = d/2 + rand.N(d/2+1)
+	if until := time.Now().Add(d); until.After(t.until) {
+		t.until = until
+	}
+}
+
+// throttleTransport applies the shared cooldown to every attempt.
+type throttleTransport struct {
+	t    *throttle
+	base http.RoundTripper
+}
+
+func (tt *throttleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := tt.t.wait(req.Context()); err != nil {
+		return nil, err
+	}
+	resp, err := tt.base.RoundTrip(req)
+	if err == nil {
+		tt.t.observe(resp.StatusCode)
+	}
+	return resp, err
 }
 
 // applyRetryPolicy wires the provider's retry, backoff and error handling onto rc.
