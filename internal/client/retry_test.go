@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -130,7 +132,7 @@ func TestRetryBackoff_ZeroRetryAfterBacksOffExponentially(t *testing.T) {
 }
 
 func TestRetryPolicy_5xxBudgetIsPerRequest(t *testing.T) {
-	ctx := withTransientCounter(context.Background())
+	ctx := withRetryState(context.Background(), http.MethodGet)
 	resp := &http.Response{StatusCode: http.StatusServiceUnavailable}
 	for i := 0; i < maxTransientRetries; i++ {
 		if ok, _ := retryPolicy(ctx, resp, nil); !ok {
@@ -221,7 +223,7 @@ func TestRetryBackoff_HonorsRetryAfterUpToMinute(t *testing.T) {
 }
 
 func TestRetryPolicy_NetworkErrorBudget(t *testing.T) {
-	ctx := withTransientCounter(context.Background())
+	ctx := withRetryState(context.Background(), http.MethodGet)
 	netErr := errors.New("dial tcp: connection refused")
 	for i := 0; i < maxTransientRetries; i++ {
 		if ok, _ := retryPolicy(ctx, nil, netErr); !ok {
@@ -230,5 +232,25 @@ func TestRetryPolicy_NetworkErrorBudget(t *testing.T) {
 	}
 	if ok, _ := retryPolicy(ctx, nil, netErr); ok {
 		t.Fatal("network error retried past budget")
+	}
+}
+
+func TestRetryPolicy_PostTransportErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"connection failed before send", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}, true},
+		{"response lost after send", io.ErrUnexpectedEOF, false},
+		{"connection lost during read", &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset")}, false},
+		{"connection lost during write", &net.OpError{Op: "write", Net: "tcp", Err: errors.New("broken pipe")}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := withRetryState(context.Background(), http.MethodPost)
+			if got, _ := retryPolicy(ctx, nil, tc.err); got != tc.want {
+				t.Fatalf("retry = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

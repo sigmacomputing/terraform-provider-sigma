@@ -3,7 +3,9 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"strconv"
 	"sync"
@@ -28,21 +30,27 @@ const (
 	cooldownFactor      = 500 * time.Millisecond
 )
 
-type attemptsKey struct{}
+type retryStateKey struct{}
 
-// withTransientCounter gives a request its own 5xx/network-error retry counter.
-func withTransientCounter(ctx context.Context) context.Context {
-	return context.WithValue(ctx, attemptsKey{}, new(int))
+type retryState struct {
+	method            string
+	transientAttempts int
+}
+
+// withRetryState keeps the method available when a transport error has no
+// response, alongside the request's own 5xx/network-error retry counter.
+func withRetryState(ctx context.Context, method string) context.Context {
+	return context.WithValue(ctx, retryStateKey{}, &retryState{method: method})
 }
 
 // out of 5xx/network-error budget for this request?
 func spentTransient(ctx context.Context) bool {
-	n, ok := ctx.Value(attemptsKey{}).(*int)
+	state, ok := ctx.Value(retryStateKey{}).(*retryState)
 	if !ok {
 		return false
 	}
-	*n++
-	return *n > maxTransientRetries
+	state.transientAttempts++
+	return state.transientAttempts > maxTransientRetries
 }
 
 // retryAfter parses Retry-After (seconds or HTTP-date).
@@ -72,7 +80,20 @@ func retryPolicy(ctx context.Context, resp *http.Response, err error) (bool, err
 	// Network error: default heuristic, bounded by the transient budget.
 	if err != nil {
 		retry, perr := retryablehttp.DefaultRetryPolicy(ctx, resp, err)
-		return retry && !spentTransient(ctx), perr
+		if !retry {
+			return false, perr
+		}
+		if state, ok := ctx.Value(retryStateKey{}).(*retryState); ok && state.method == http.MethodPost {
+			// GOAWAY, EOF, and connection resets can arrive after a create
+			// committed. net/http already handles safe HTTP/2 stream retries;
+			// don't replay an ambiguous POST in this outer retry loop. A dial
+			// failure is safe because no connection was established.
+			var opErr *net.OpError
+			if !errors.As(err, &opErr) || opErr.Op != "dial" {
+				return false, fmt.Errorf("request may have completed; not retrying POST after transport error: %w", err)
+			}
+		}
+		return !spentTransient(ctx), perr
 	}
 	if resp == nil {
 		return false, nil
