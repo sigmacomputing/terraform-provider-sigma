@@ -65,8 +65,8 @@ func TestRetryBackoff_ClampsRetryAfterToMax(t *testing.T) {
 		Header:     http.Header{"Retry-After": []string{"3600"}},
 	}
 	got := retryBackoff(1*time.Second, 30*time.Second, 1, resp)
-	if got != 30*time.Second {
-		t.Errorf("Retry-After=1h with max=30s: got %v, want 30s (clamped)", got)
+	if got != maxRetryAfter {
+		t.Errorf("Retry-After=1h: got %v, want %v (clamped)", got, maxRetryAfter)
 	}
 }
 
@@ -130,9 +130,9 @@ func TestRetryBackoff_ZeroRetryAfterBacksOffExponentially(t *testing.T) {
 }
 
 func TestRetryPolicy_5xxBudgetIsPerRequest(t *testing.T) {
-	ctx := with5xxCounter(context.Background())
+	ctx := withTransientCounter(context.Background())
 	resp := &http.Response{StatusCode: http.StatusServiceUnavailable}
-	for i := 0; i < max5xxRetries; i++ {
+	for i := 0; i < maxTransientRetries; i++ {
 		if ok, _ := retryPolicy(ctx, resp, nil); !ok {
 			t.Fatalf("retry %d refused", i)
 		}
@@ -191,5 +191,44 @@ func TestThrottle_429PausesOtherRequests(t *testing.T) {
 	th.observe(http.StatusTooManyRequests)
 	if err := th.wait(ctx); err == nil {
 		t.Error("wait ignored cancelled ctx")
+	}
+}
+
+// TestThrottle_BurstCountsOnce: parallel 429s from one burst add a single strike.
+func TestThrottle_BurstCountsOnce(t *testing.T) {
+	th := &throttle{}
+	for i := 0; i < 10; i++ {
+		th.observe(http.StatusTooManyRequests)
+	}
+	if th.strikes != 1 {
+		t.Errorf("strikes = %d, want 1", th.strikes)
+	}
+	if d := time.Until(th.until); d > cooldownFactor {
+		t.Errorf("pause %v, want <= %v", d, cooldownFactor)
+	}
+	// A success landing mid-cooldown doesn't reset the burst.
+	th.observe(http.StatusOK)
+	if th.strikes != 1 {
+		t.Errorf("strikes reset mid-cooldown")
+	}
+}
+
+func TestRetryBackoff_HonorsRetryAfterUpToMinute(t *testing.T) {
+	resp := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": []string{"45"}}}
+	if got := retryBackoff(retryWaitMin, retryWaitMax, 0, resp); got != 45*time.Second {
+		t.Errorf("got %v, want 45s", got)
+	}
+}
+
+func TestRetryPolicy_NetworkErrorBudget(t *testing.T) {
+	ctx := withTransientCounter(context.Background())
+	netErr := errors.New("dial tcp: connection refused")
+	for i := 0; i < maxTransientRetries; i++ {
+		if ok, _ := retryPolicy(ctx, nil, netErr); !ok {
+			t.Fatalf("retry %d refused", i)
+		}
+	}
+	if ok, _ := retryPolicy(ctx, nil, netErr); ok {
+		t.Fatal("network error retried past budget")
 	}
 }

@@ -18,31 +18,31 @@ var errOffOrigin = errors.New("sigma: off-origin request")
 // maxRetryAfter is the longest Retry-After we'll wait out by retrying.
 const maxRetryAfter = time.Minute
 
-// Retry budgets: 429s are retried patiently; 5xx gives up sooner.
+// Retry budgets: 429s are retried patiently; 5xx and network errors give up sooner.
 const (
-	maxRetries     = 10
-	max5xxRetries  = 4
-	retryWaitMin   = 1 * time.Second
-	retryWaitMax   = 30 * time.Second
-	cooldownMax    = 30 * time.Second
-	cooldownFactor = 500 * time.Millisecond
+	maxRetries          = 10
+	maxTransientRetries = 4
+	retryWaitMin        = 1 * time.Second
+	retryWaitMax        = 30 * time.Second
+	cooldownMax         = 30 * time.Second
+	cooldownFactor      = 500 * time.Millisecond
 )
 
 type attemptsKey struct{}
 
-// with5xxCounter gives a request its own 5xx retry counter.
-func with5xxCounter(ctx context.Context) context.Context {
+// withTransientCounter gives a request its own 5xx/network-error retry counter.
+func withTransientCounter(ctx context.Context) context.Context {
 	return context.WithValue(ctx, attemptsKey{}, new(int))
 }
 
-// out of 5xx budget for this request?
-func spent5xx(ctx context.Context) bool {
+// out of 5xx/network-error budget for this request?
+func spentTransient(ctx context.Context) bool {
 	n, ok := ctx.Value(attemptsKey{}).(*int)
 	if !ok {
 		return false
 	}
 	*n++
-	return *n > max5xxRetries
+	return *n > maxTransientRetries
 }
 
 // retryAfter parses Retry-After (seconds or HTTP-date).
@@ -69,9 +69,10 @@ func retryPolicy(ctx context.Context, resp *http.Response, err error) (bool, err
 	if errors.Is(err, errOffOrigin) {
 		return false, err
 	}
-	// Network error: defer to default heuristic.
+	// Network error: default heuristic, bounded by the transient budget.
 	if err != nil {
-		return retryablehttp.DefaultRetryPolicy(ctx, resp, err)
+		retry, perr := retryablehttp.DefaultRetryPolicy(ctx, resp, err)
+		return retry && !spentTransient(ctx), perr
 	}
 	if resp == nil {
 		return false, nil
@@ -86,10 +87,10 @@ func retryPolicy(ctx context.Context, resp *http.Response, err error) (bool, err
 	case http.StatusTooManyRequests:
 		return true, nil
 	case http.StatusBadGateway, http.StatusServiceUnavailable:
-		return !spent5xx(ctx), nil
+		return !spentTransient(ctx), nil
 	case http.StatusGatewayTimeout, http.StatusInternalServerError:
 		// The request may have completed upstream; don't repeat a create.
-		return !isPost(resp) && !spent5xx(ctx), nil
+		return !isPost(resp) && !spentTransient(ctx), nil
 	}
 	return false, nil
 }
@@ -103,7 +104,8 @@ func isPost(resp *http.Response) bool {
 func retryBackoff(min, max time.Duration, attempt int, resp *http.Response) time.Duration {
 	if resp != nil {
 		if wait, ok := retryAfter(resp); ok && wait > 0 {
-			return clamp(wait, min, max)
+			// Up to maxRetryAfter, matching what retryPolicy accepts.
+			return clamp(wait, min, maxRetryAfter)
 		}
 	}
 	return jittered(min, max, attempt)
@@ -158,6 +160,10 @@ func (t *throttle) wait(ctx context.Context) error {
 func (t *throttle) observe(status int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// Responses inside a cooldown belong to the burst that started it.
+	if time.Now().Before(t.until) {
+		return
+	}
 	if status != http.StatusTooManyRequests {
 		if status < 400 {
 			t.strikes = 0

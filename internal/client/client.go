@@ -292,7 +292,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		bodyReader = bytes.NewReader(bodyBytes)
 	}
 
-	req, err := retryablehttp.NewRequestWithContext(with5xxCounter(ctx), method, url, bodyReader)
+	req, err := retryablehttp.NewRequestWithContext(withTransientCounter(ctx), method, url, bodyReader)
 	if err != nil {
 		return fmt.Errorf("sigma: building %s %s: %w", method, url, err)
 	}
