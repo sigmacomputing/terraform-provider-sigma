@@ -167,6 +167,12 @@ func (r *connectionGrantResource) Read(ctx context.Context, req resource.ReadReq
 	all, err := client.CachedList(r.c, connGrantsKey(connID), func() ([]connectionGrant, error) {
 		return client.ListAllPaged[connectionGrant](ctx, r.c, "/v2/connections/"+client.EscapeID(connID)+"/grants", url.Values{})
 	})
+	if client.IsArchived(err) {
+		resp.Diagnostics.AddWarning("Connection archived",
+			"The connection for grant "+state.GrantID.ValueString()+" is archived in Sigma. Removing the grant from state.")
+		resp.State.RemoveResource(ctx)
+		return
+	}
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -205,7 +211,7 @@ func (r *connectionGrantResource) Delete(ctx context.Context, req resource.Delet
 		return
 	}
 	defer client.InvalidateList(r.c, connGrantsKey(state.ConnectionID.ValueString()))
-	if err := r.c.Do(ctx, "DELETE", "/v2/connections/"+client.EscapeID(state.ConnectionID.ValueString())+"/grants/"+client.EscapeID(state.GrantID.ValueString()), nil, nil); err != nil && !client.IsNotFound(err) {
+	if err := r.c.Do(ctx, "DELETE", "/v2/connections/"+client.EscapeID(state.ConnectionID.ValueString())+"/grants/"+client.EscapeID(state.GrantID.ValueString()), nil, nil); err != nil && !client.IsNotFound(err) && !client.IsArchived(err) {
 		resp.Diagnostics.AddError("Delete connection grant failed", err.Error())
 	}
 }

@@ -182,14 +182,12 @@ func (r *connectionResource) Create(ctx context.Context, req resource.CreateRequ
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-// connectionGone reports a deleted (404) or archived (409 inode_archived, or isArchived) connection.
-func connectionGone(err error, got *connection) (gone, archived bool) {
+// connectionGone reports a deleted (404) or archived (409 connection_archived) connection.
+func connectionGone(err error) (gone, archived bool) {
 	switch {
 	case client.IsNotFound(err):
 		return true, false
 	case client.IsArchived(err):
-		return true, true
-	case err == nil && got.IsArchived:
 		return true, true
 	}
 	return false, false
@@ -203,7 +201,7 @@ func (r *connectionResource) Read(ctx context.Context, req resource.ReadRequest,
 	}
 	var got connection
 	err := r.c.Do(ctx, "GET", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), nil, &got)
-	if gone, archived := connectionGone(err, &got); gone {
+	if gone, archived := connectionGone(err); gone {
 		if archived {
 			resp.Diagnostics.AddWarning("Connection archived",
 				"Connection "+state.ID.ValueString()+" is archived in Sigma. Removing it from state.")

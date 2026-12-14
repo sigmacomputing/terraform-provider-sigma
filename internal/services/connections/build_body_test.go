@@ -136,22 +136,20 @@ func TestNeedsPut(t *testing.T) {
 }
 
 func TestConnectionGone(t *testing.T) {
-	notFound := &client.APIError{Status: 404}
-	archived := &client.APIError{Status: 409, Code: "inode_archived"}
-	other := &client.APIError{Status: 500}
 	for _, tc := range []struct {
 		name               string
 		err                error
-		got                connection
 		gone, wantArchived bool
 	}{
-		{"live", nil, connection{}, false, false},
-		{"not found", notFound, connection{}, true, false},
-		{"409 archived", archived, connection{}, true, true},
-		{"200 isArchived", nil, connection{IsArchived: true}, true, true},
-		{"other error", other, connection{}, false, false},
+		{"live", nil, false, false},
+		{"not found", &client.APIError{Status: 404}, true, false},
+		// What Sigma returns for GET /v2/connections/{id} after DELETE (verified live).
+		{"409 connection_archived", &client.APIError{Status: 409, Code: "connection_archived"}, true, true},
+		{"409 inode_archived", &client.APIError{Status: 409, Code: "inode_archived"}, true, true},
+		{"409 name conflict", &client.APIError{Status: 409, Code: "conflict_request"}, false, false},
+		{"other error", &client.APIError{Status: 500}, false, false},
 	} {
-		gone, arch := connectionGone(tc.err, &tc.got)
+		gone, arch := connectionGone(tc.err)
 		if gone != tc.gone || arch != tc.wantArchived {
 			t.Errorf("%s: got (%v, %v), want (%v, %v)", tc.name, gone, arch, tc.gone, tc.wantArchived)
 		}
