@@ -63,13 +63,7 @@ func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) }
 // Equivalent to checking for HTTP 409.
 func IsConflict(err error) bool { return errors.Is(err, ErrConflict) }
 
-// IsArchived reports whether err is one of Sigma's "archived" errors: Sigma
-// soft-deletes by archiving, so treat it like ErrNotFound and drop the resource.
-//
-// Signals differ by endpoint: workspaces and data models return 409
-// "inode_archived", connections (and their grants) return 409
-// "connection_archived", and GET /v2/files/{id} returns 200 with "isArchived":
-// true, so /v2/files callers must also check that field.
+// IsArchived matches Sigma's archived errors: inode_archived (workspaces, data models) and connection_archived.
 func IsArchived(err error) bool {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
