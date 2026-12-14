@@ -8,7 +8,7 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
-- Built with Go 1.26.12 and `golang.org/x/net` v0.64.0, which fix `net/http` and IDNA vulnerabilities reported by `govulncheck` (GO-2026-7049, GO-2026-7051, GO-2026-7052 and two other Go 1.26.11 `net/http` issues).
+- Built with Go 1.26.12 and `golang.org/x/net` v0.64.0, fixing three `net/http` vulnerabilities reported by `govulncheck`: GO-2026-7049 (HTTPS-proxy HTTP/2 connection pooling), GO-2026-7051 (IDNA CPU use) and GO-2026-7052 (ReverseProxy trailers). GO-2026-7051 and GO-2026-7052 also affect `golang.org/x/net` itself.
 
 ### Fixed
 
