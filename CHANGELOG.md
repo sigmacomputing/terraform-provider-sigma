@@ -6,13 +6,17 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- `sigma_connection`: new `restore_archived`, default `true`. On create, if an archived connection with the same name exists, the provider restores it instead of creating a new one. It keeps its ID, so workbooks, data models and grants built on it keep working, and its details and settings are replaced from your configuration. This covers re-applying after a connection is deleted in the UI, and destroying and re-creating a connection. Set `restore_archived = false` to always create a new connection.
+
 ### Security
 
 - Built with Go 1.26.12 and `golang.org/x/net` v0.64.0, fixing three `net/http` vulnerabilities reported by `govulncheck`: GO-2026-7049 (HTTPS-proxy HTTP/2 connection pooling), GO-2026-7051 (IDNA CPU use) and GO-2026-7052 (ReverseProxy trailers). GO-2026-7051 and GO-2026-7052 also affect `golang.org/x/net` itself.
 
 ### Fixed
 
-- `sigma_connection`, `sigma_connection_grant`, `sigma_connection_path_grant`: a connection archived in Sigma (for example, deleted in the UI) made refresh fail with `Read connection failed (code=connection_archived)`, and destroying its grants failed the same way. The connection and its grants are now removed from state with a warning, and the next apply recreates them; Sigma allows reusing the archived connection's name. Destroy ignores an already-archived connection or grant.
+- `sigma_connection`, `sigma_connection_grant`, `sigma_connection_path_grant`: a connection archived in Sigma (for example, deleted in the UI) made refresh fail with `Read connection failed (code=connection_archived)`, and destroying its grants failed the same way. The connection and its grants are now removed from state with a warning. Destroy ignores an already-archived connection or grant.
 - `sigma_user_attribute_team_assignment`, `sigma_user_attribute_user_assignment`, `sigma_user_attribute_tenant_assignment`: assigning one attribute to many teams, users or tenants in a single apply could lose some assignments while apply reported success. Sigma drops concurrent assignment writes to the same attribute and still returns `200`. The provider now makes these writes one at a time per attribute and reads back each one, re-sending it once if it's missing and failing with an error if it still isn't there. Writes to different attributes still run in parallel.
 - Rate limits: the provider gave up on `429 Too Many Requests` after about 4 seconds, because Sigma sends `Retry-After: 0` and every retry waited a flat second. 429s are now retried up to 10 times with jittered exponential backoff, and a 429 briefly pauses all of the provider's requests so parallel operations back off together. `5xx` and network-error retries stay at up to 4 per request.
 

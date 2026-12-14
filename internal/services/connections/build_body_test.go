@@ -2,6 +2,7 @@ package connections
 
 import (
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -153,5 +154,24 @@ func TestConnectionGone(t *testing.T) {
 		if gone != tc.gone || arch != tc.wantArchived {
 			t.Errorf("%s: got (%v, %v), want (%v, %v)", tc.name, gone, arch, tc.gone, tc.wantArchived)
 		}
+	}
+}
+
+func TestPickArchived(t *testing.T) {
+	at := func(h int) time.Time { return time.Date(2026, 12, 1, h, 0, 0, 0, time.UTC) }
+	all := []connection{
+		{ConnectionID: "live", Name: "wh", IsArchived: false, UpdatedAt: at(9)},
+		{ConnectionID: "old", Name: "wh", IsArchived: true, UpdatedAt: at(1)},
+		{ConnectionID: "new", Name: "wh", IsArchived: true, UpdatedAt: at(5)},
+		{ConnectionID: "other", Name: "wh2", IsArchived: true, UpdatedAt: at(8)},
+	}
+	if got := pickArchived(all, "wh"); got != "new" {
+		t.Errorf("got %q, want the most recently updated archived match", got)
+	}
+	if got := pickArchived(all, "missing"); got != "" {
+		t.Errorf("got %q, want none", got)
+	}
+	if got := pickArchived(all[:1], "wh"); got != "" {
+		t.Errorf("got %q, a live connection must not be restored", got)
 	}
 }
