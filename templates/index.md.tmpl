@@ -56,9 +56,15 @@ resource "sigma_team" "analysts" {
 }
 ```
 
-Use one provider alias per tenant. Terraform configures providers before it plans resources, so `tenant_id` must be a literal or a variable. It can't come from a `sigma_tenant` created in the same run.
+Use one provider alias per tenant. Terraform configures providers before it plans resources, so `tenant_id` must be a literal or a variable. It can't come from a `sigma_tenant` created in the same run; the provider returns an error instead of falling back to the parent organization.
 
-If the tenant is hosted in a different region from the parent, set `tenant_base_url` to the tenant's API base URL. The provider still requests tokens from `base_url` and sends API calls to `tenant_base_url`.
+If the tenant is hosted in a different region from the parent, set `tenant_base_url` to the tenant's API base URL (the `tenant_api_url` of the tenant in `data.sigma_tenants`). The provider still requests tokens from `base_url` and sends API calls to `tenant_base_url`.
+
+Keep in mind:
+
+- Changes are made as the tenant's built-in admin user (`TenantAdminRobot`), not as the user who owns the credentials.
+- Manage parent-only objects, such as `sigma_tenant`, deployment policies and tenant user attribute assignments, with the parent provider block, not a tenant alias.
+- Sigma doesn't accept impersonated tokens on a few endpoints, such as workbook and report exports. See [Unsupported API endpoints](https://help.sigmacomputing.com/docs/impersonate-users#unsupported-api-endpoints).
 
 ## Rate limits
 

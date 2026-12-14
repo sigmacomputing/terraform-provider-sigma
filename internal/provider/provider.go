@@ -4,7 +4,9 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -106,6 +108,20 @@ func (p *SigmaProvider) Configure(ctx context.Context, req provider.ConfigureReq
 		return
 	}
 
+	// An unknown or empty tenant_id must not silently fall back to the parent org.
+	for attr, v := range map[string]types.String{"tenant_id": data.TenantID, "tenant_base_url": data.TenantBaseURL} {
+		if v.IsUnknown() {
+			resp.Diagnostics.AddAttributeError(path.Root(attr), attr+" must be known at plan time",
+				"Set `"+attr+"` to a literal or variable. It can't come from a resource created in the same run, such as a new `sigma_tenant`.")
+		} else if !v.IsNull() && v.ValueString() == "" {
+			resp.Diagnostics.AddAttributeError(path.Root(attr), attr+" is empty",
+				"Set `"+attr+"` to a value, or remove it to manage this provider's own organization.")
+		}
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	baseURL := stringOrEnv(data.BaseURL, "SIGMA_BASE_URL", client.DefaultBaseURL)
 	clientID := stringOrEnv(data.ClientID, "SIGMA_CLIENT_ID", "")
 	clientSecret := stringOrEnv(data.ClientSecret, "SIGMA_CLIENT_SECRET", "")
@@ -124,6 +140,13 @@ func (p *SigmaProvider) Configure(ctx context.Context, req provider.ConfigureReq
 			path.Root("client_secret"),
 			"Missing client_secret",
 			"Set the provider attribute `client_secret` or the environment variable SIGMA_CLIENT_SECRET.",
+		)
+	}
+	if tenantID != "" && !uuidRE.MatchString(tenantID) {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("tenant_id"),
+			"Invalid tenant_id",
+			fmt.Sprintf("%q is not an organization ID. Use the tenant's ID from `data.sigma_tenants` or Administration > Tenants (a UUID).", tenantID),
 		)
 	}
 	if tenantBaseURL != "" && tenantID == "" {
@@ -244,3 +267,6 @@ func stringOrEnv(v types.String, envKey, def string) string {
 	}
 	return def
 }
+
+// uuidRE matches a Sigma organization ID.
+var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)

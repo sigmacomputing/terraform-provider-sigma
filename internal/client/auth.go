@@ -100,7 +100,7 @@ func (s *tenantTokenSource) Token() (*oauth2.Token, error) {
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {
-		return nil, fmt.Errorf("%w: tenant token exchange for tenant %s failed: HTTP %d: %s", errTokenRejected, s.tenantID, resp.StatusCode, maskBody(body))
+		return nil, fmt.Errorf("%w: tenant token exchange for tenant %s failed: HTTP %d: %s (check that tenant_id is a tenant of this organization and that the credentials belong to an Admin)", errTokenRejected, s.tenantID, resp.StatusCode, maskBody(body))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("sigma: tenant token exchange for tenant %s failed: HTTP %d: %s", s.tenantID, resp.StatusCode, maskBody(body))
