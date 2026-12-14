@@ -5,6 +5,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/sigmacomputing/terraform-provider-sigma/internal/client"
 )
 
 func TestBuildBody(t *testing.T) {
@@ -129,6 +131,29 @@ func TestNeedsPut(t *testing.T) {
 	} {
 		if got := needsPut(c.plan, c.state); got != c.want {
 			t.Errorf("%s: got %v want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestConnectionGone(t *testing.T) {
+	notFound := &client.APIError{Status: 404}
+	archived := &client.APIError{Status: 409, Code: "inode_archived"}
+	other := &client.APIError{Status: 500}
+	for _, tc := range []struct {
+		name               string
+		err                error
+		got                connection
+		gone, wantArchived bool
+	}{
+		{"live", nil, connection{}, false, false},
+		{"not found", notFound, connection{}, true, false},
+		{"409 archived", archived, connection{}, true, true},
+		{"200 isArchived", nil, connection{IsArchived: true}, true, true},
+		{"other error", other, connection{}, false, false},
+	} {
+		gone, arch := connectionGone(tc.err, &tc.got)
+		if gone != tc.gone || arch != tc.wantArchived {
+			t.Errorf("%s: got (%v, %v), want (%v, %v)", tc.name, gone, arch, tc.gone, tc.wantArchived)
 		}
 	}
 }
