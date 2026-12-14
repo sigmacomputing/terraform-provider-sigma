@@ -183,6 +183,7 @@ func (p *SigmaProvider) DataSources(_ context.Context) []func() datasource.DataS
 		members.NewMemberDataSource,
 		members.NewMemberTeamsDataSource,
 		teams.NewTeamsDataSource,
+		tenants.NewTenantsDataSource,
 		teams.NewTeamUserAttributesDataSource,
 		account_types.NewPermissionsDataSource,
 		account_types.NewAccountTypesDataSource,

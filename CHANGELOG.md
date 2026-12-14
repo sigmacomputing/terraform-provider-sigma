@@ -9,6 +9,7 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `sigma_connection`: new `restore_archived`, default `true`. On create, if an archived connection with the same name exists, the provider restores it instead of creating a new one. It keeps its ID, so workbooks, data models and grants built on it keep working, and its details and settings are replaced from your configuration. This covers re-applying after a connection is deleted in the UI, and destroying and re-creating a connection. Set `restore_archived = false` to always create a new connection.
+- `data.sigma_tenants`: lists the tenant organizations under this organization, with an optional `search` on name or slug. Each entry has the same fields as `sigma_tenant`, including `tenant_cloud_provider`, `tenant_region` and `tenant_api_url`.
 
 ### Security
 
