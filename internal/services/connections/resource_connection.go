@@ -39,12 +39,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -83,6 +85,7 @@ type connectionModel struct {
 	FriendlyNames  types.Bool   `tfsdk:"use_friendly_names"`
 	CreatedAt      types.String `tfsdk:"created_at"`
 	UpdatedAt      types.String `tfsdk:"updated_at"`
+	RestoreArch    types.Bool   `tfsdk:"restore_archived"`
 }
 
 func (r *connectionResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -112,6 +115,8 @@ func (r *connectionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"organization_id": schema.StringAttribute{Computed: true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"name": schema.StringAttribute{Required: true, Description: "Connection name."},
+			"restore_archived": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true),
+				Description: "On create, if an archived connection with this `name` exists (for example, one deleted in the Sigma UI), restore it instead of creating a new one. Restoring keeps the connection ID, so workbooks, data models and grants built on it keep working; its details and settings are replaced from this configuration. If several archived connections share the name, the most recently updated one is restored. Set to `false` to always create a new connection. Defaults to `true`."},
 			"type": schema.StringAttribute{Computed: true,
 				Description: "Warehouse type (e.g. `postgres`, `snowflake`, `bigQuery`). Derived from `details_json.type`."},
 			"details_json": schema.StringAttribute{
@@ -173,6 +178,27 @@ func (r *connectionResource) Create(ctx context.Context, req resource.CreateRequ
 	if !ok {
 		return
 	}
+	if plan.RestoreArch.ValueBool() {
+		archivedID, err := r.findArchived(ctx, plan.Name.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError("Look up archived connections failed", err.Error())
+			return
+		}
+		if archivedID != "" {
+			body["restore"] = true
+			id := client.EscapeID(archivedID)
+			if err := r.c.Do(ctx, "PUT", "/v2/connections/"+id, body, nil); err != nil {
+				resp.Diagnostics.AddError("Restore archived connection failed", err.Error()+"\n\nSet restore_archived = false to create a new connection instead.")
+				return
+			}
+			resp.Diagnostics.AddWarning("Restored archived connection",
+				"Restored archived connection "+archivedID+" named "+plan.Name.ValueString()+" instead of creating a new one, keeping its ID and grants. Set restore_archived = false to create a new connection instead.")
+			if r.reread(ctx, id, &plan, &resp.Diagnostics) {
+				resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+			}
+			return
+		}
+	}
 	var got connection
 	if err := r.c.Do(ctx, "POST", "/v2/connections", body, &got); err != nil {
 		resp.Diagnostics.AddError("Create connection failed", err.Error())
@@ -180,6 +206,41 @@ func (r *connectionResource) Create(ctx context.Context, req resource.CreateRequ
 	}
 	connToState(&got, &plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// findArchived returns the most recently updated archived connection named name, or "".
+func (r *connectionResource) findArchived(ctx context.Context, name string) (string, error) {
+	all, err := client.ListAllPaged[connection](ctx, r.c, "/v2/connections", url.Values{"includeArchived": {"true"}})
+	if err != nil {
+		return "", err
+	}
+	return pickArchived(all, name), nil
+}
+
+// pickArchived chooses the most recently updated archived connection with this name.
+func pickArchived(all []connection, name string) string {
+	var best *connection
+	for i := range all {
+		c := &all[i]
+		if c.IsArchived && c.Name == name && (best == nil || c.UpdatedAt.After(best.UpdatedAt)) {
+			best = c
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	return best.ConnectionID
+}
+
+// connectionGone reports a deleted (404) or archived (409 connection_archived) connection.
+func connectionGone(err error) (gone, archived bool) {
+	switch {
+	case client.IsNotFound(err):
+		return true, false
+	case client.IsArchived(err):
+		return true, true
+	}
+	return false, false
 }
 
 func (r *connectionResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -190,7 +251,11 @@ func (r *connectionResource) Read(ctx context.Context, req resource.ReadRequest,
 	}
 	var got connection
 	err := r.c.Do(ctx, "GET", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), nil, &got)
-	if client.IsNotFound(err) {
+	if gone, archived := connectionGone(err); gone {
+		if archived {
+			resp.Diagnostics.AddWarning("Connection archived",
+				"Connection "+state.ID.ValueString()+" is archived in Sigma. Removing it from state; the next apply restores it unless restore_archived = false.")
+		}
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -199,6 +264,9 @@ func (r *connectionResource) Read(ctx context.Context, req resource.ReadRequest,
 		return
 	}
 	connToState(&got, &state)
+	if state.RestoreArch.IsNull() {
+		state.RestoreArch = types.BoolValue(true) // import: take the default
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -277,7 +345,7 @@ func (r *connectionResource) Delete(ctx context.Context, req resource.DeleteRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.c.Do(ctx, "DELETE", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), nil, nil); err != nil && !client.IsNotFound(err) {
+	if err := r.c.Do(ctx, "DELETE", "/v2/connections/"+client.EscapeID(state.ID.ValueString()), nil, nil); err != nil && !client.IsNotFound(err) && !client.IsArchived(err) {
 		resp.Diagnostics.AddError("Delete connection failed", err.Error())
 	}
 }

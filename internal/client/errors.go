@@ -63,20 +63,11 @@ func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) }
 // Equivalent to checking for HTTP 409.
 func IsConflict(err error) bool { return errors.Is(err, ErrConflict) }
 
-// IsArchived reports whether err is Sigma's "inode_archived" error, returned
-// when reading or mutating a workspace/folder/data model that has been archived
-// (Sigma's soft-delete is archival, not hard deletion). For drift purposes,
-// treat an archived inode like ErrNotFound: the resource is effectively gone and
-// should be removed from state so Terraform proposes recreation.
-//
-// Sigma is inconsistent about how it signals archival: GET /v2/workspaces/{id}
-// returns 409 with code "inode_archived", whereas GET /v2/files/{id} returns 200
-// with "isArchived": true in the body. This helper covers the error case; callers
-// reading /v2/files must additionally inspect the IsArchived response field.
+// IsArchived matches Sigma's archived errors: inode_archived (workspaces, data models) and connection_archived.
 func IsArchived(err error) bool {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
-		return apiErr.Code == "inode_archived"
+		return apiErr.Code == "inode_archived" || apiErr.Code == "connection_archived"
 	}
 	return false
 }
