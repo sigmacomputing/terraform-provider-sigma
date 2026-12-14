@@ -3,7 +3,6 @@ package tenants
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -48,9 +47,9 @@ func (d *tenantsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 		return schema.StringAttribute{Computed: true, Description: desc}
 	}
 	resp.Schema = schema.Schema{
-		Description: "List the tenant organizations under this organization. Use `search` to filter by name or slug.",
+		Description: "List the tenant organizations under this organization. Use `search` to filter by name, slug or creator.",
 		Attributes: map[string]schema.Attribute{
-			"search": schema.StringAttribute{Optional: true, Description: "Return only tenants whose name or slug matches this text, as filtered by Sigma."},
+			"search": schema.StringAttribute{Optional: true, Description: "Return only tenants whose name, slug or creator matches this text, as filtered by Sigma."},
 			"tenants": schema.ListNestedAttribute{
 				Computed: true,
 				NestedObject: schema.NestedAttributeObject{
@@ -59,9 +58,9 @@ func (d *tenantsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 						"name":                  computed("Display name of the tenant organization."),
 						"slug":                  computed("URL identifier for the tenant organization."),
 						"parent_org_id":         computed("ID of the parent organization."),
-						"tenant_cloud_provider": computed("Cloud provider the tenant organization is hosted on, as reported by Sigma."),
-						"tenant_region":         computed("Region the tenant organization is hosted in, as reported by Sigma."),
-						"tenant_api_url":        computed("Base URL of the tenant organization's REST API."),
+						"tenant_cloud_provider": computed("Cloud provider the tenant organization is hosted on, as reported by Sigma. Null if Sigma doesn't report it."),
+						"tenant_region":         computed("Region the tenant organization is hosted in, as reported by Sigma. Null if Sigma doesn't report it."),
+						"tenant_api_url":        computed("Base URL of the tenant organization's REST API. Null if Sigma doesn't report it."),
 						"created_at":            computed("When the tenant was created (RFC 3339)."),
 						"updated_at":            computed("When the tenant was last updated (RFC 3339)."),
 					},
@@ -101,9 +100,9 @@ func (d *tenantsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 			Name:                types.StringValue(t.TenantOrganizationName),
 			Slug:                types.StringValue(t.TenantOrganizationSlug),
 			ParentOrgID:         types.StringValue(t.ParentOrganizationID),
-			TenantCloudProvider: types.StringValue(t.TenantCloudProvider),
-			TenantRegion:        types.StringValue(t.TenantRegion),
-			TenantAPIURL:        types.StringValue(t.TenantAPIURL),
+			TenantCloudProvider: optString(t.TenantCloudProvider, types.StringUnknown()),
+			TenantRegion:        optString(t.TenantRegion, types.StringUnknown()),
+			TenantAPIURL:        optString(t.TenantAPIURL, types.StringUnknown()),
 			CreatedAt:           types.StringValue(t.CreatedAt.Format(time.RFC3339)),
 			UpdatedAt:           types.StringValue(t.UpdatedAt.Format(time.RFC3339)),
 		})
@@ -111,9 +110,9 @@ func (d *tenantsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 	resp.Diagnostics.Append(resp.State.Set(ctx, &cfg)...)
 }
 
-// listTenants drains GET /v2/tenants, optionally filtered by Sigma's search.
+// listTenants drains GET /v2/tenants (1000 per page), optionally filtered by Sigma's search.
 func listTenants(ctx context.Context, c *client.Client, search string) ([]tenantResp, error) {
-	q := url.Values{}
+	q := client.PageSize(client.MaxPageSize)
 	if search != "" {
 		q.Set("search", search)
 	}

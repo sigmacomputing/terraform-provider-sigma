@@ -3,12 +3,12 @@
 page_title: "sigma_tenants Data Source - terraform-provider-sigma"
 subcategory: "Tenants & Deployment"
 description: |-
-  List the tenant organizations under this organization. Use search to filter by name or slug.
+  List the tenant organizations under this organization. Use search to filter by name, slug or creator.
 ---
 
 # sigma_tenants (Data Source)
 
-List the tenant organizations under this organization. Use `search` to filter by name or slug.
+List the tenant organizations under this organization. Use `search` to filter by name, slug or creator.
 
 ## Example Usage
 
@@ -16,7 +16,7 @@ List the tenant organizations under this organization. Use `search` to filter by
 # All tenant organizations.
 data "sigma_tenants" "all" {}
 
-# Look up one tenant by slug.
+# Look up one tenant by slug (search also matches name and creator, so filter exactly).
 data "sigma_tenants" "acme" {
   search = "acme"
 }
@@ -31,7 +31,7 @@ output "acme_tenant_id" {
 
 ### Optional
 
-- `search` (String) Return only tenants whose name or slug matches this text, as filtered by Sigma.
+- `search` (String) Return only tenants whose name, slug or creator matches this text, as filtered by Sigma.
 
 ### Read-Only
 
@@ -47,7 +47,7 @@ Read-Only:
 - `name` (String) Display name of the tenant organization.
 - `parent_org_id` (String) ID of the parent organization.
 - `slug` (String) URL identifier for the tenant organization.
-- `tenant_api_url` (String) Base URL of the tenant organization's REST API.
-- `tenant_cloud_provider` (String) Cloud provider the tenant organization is hosted on, as reported by Sigma.
-- `tenant_region` (String) Region the tenant organization is hosted in, as reported by Sigma.
+- `tenant_api_url` (String) Base URL of the tenant organization's REST API. Null if Sigma doesn't report it.
+- `tenant_cloud_provider` (String) Cloud provider the tenant organization is hosted on, as reported by Sigma. Null if Sigma doesn't report it.
+- `tenant_region` (String) Region the tenant organization is hosted in, as reported by Sigma. Null if Sigma doesn't report it.
 - `updated_at` (String) When the tenant was last updated (RFC 3339).

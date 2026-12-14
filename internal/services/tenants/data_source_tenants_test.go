@@ -10,7 +10,7 @@ import (
 )
 
 func TestListTenants_PagesAndSearch(t *testing.T) {
-	var searches []string
+	var searches, sizes []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/v2/auth/token" {
@@ -21,6 +21,7 @@ func TestListTenants_PagesAndSearch(t *testing.T) {
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
 		searches = append(searches, r.URL.Query().Get("search"))
+		sizes = append(sizes, r.URL.Query().Get("pageSize"))
 		if r.URL.Query().Get("pageToken") == "" {
 			_, _ = w.Write([]byte(`{"entries":[{"tenantOrganizationId":"t1","tenantOrganizationName":"Acme","tenantOrganizationSlug":"acme"}],"nextPageToken":"p2"}`))
 			return
@@ -41,5 +42,8 @@ func TestListTenants_PagesAndSearch(t *testing.T) {
 	}
 	if len(searches) != 2 || searches[0] != "acme" || searches[1] != "acme" {
 		t.Errorf("search not sent on every page: %v", searches)
+	}
+	if sizes[0] != "1000" || sizes[1] != "1000" {
+		t.Errorf("pageSize not 1000 on every page: %v", sizes)
 	}
 }
