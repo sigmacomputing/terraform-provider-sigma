@@ -6,6 +6,10 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Security
+
+- Built with Go 1.26.12 and `golang.org/x/net` v0.64.0, fixing three `net/http` vulnerabilities reported by `govulncheck`: GO-2026-7049 (HTTPS-proxy HTTP/2 connection pooling), GO-2026-7051 (IDNA CPU use) and GO-2026-7052 (ReverseProxy trailers). GO-2026-7051 and GO-2026-7052 also affect `golang.org/x/net` itself.
+
 ### Fixed
 
 - `sigma_user_attribute_team_assignment`, `sigma_user_attribute_user_assignment`, `sigma_user_attribute_tenant_assignment`: assigning one attribute to many teams, users or tenants in a single apply could lose some assignments while apply reported success. Sigma drops concurrent assignment writes to the same attribute and still returns `200`. The provider now makes these writes one at a time per attribute and reads back each one, re-sending it once if it's missing and failing with an error if it still isn't there. Writes to different attributes still run in parallel.
