@@ -27,6 +27,8 @@ Set each value in the provider block or with an environment variable. A value in
 | `client_id` | `SIGMA_CLIENT_ID` | Yes |
 | `client_secret` | `SIGMA_CLIENT_SECRET` | Yes |
 | `base_url` | `SIGMA_BASE_URL` | No |
+| `tenant_id` | `SIGMA_TENANT_ID` | No |
+| `tenant_base_url` | `SIGMA_TENANT_BASE_URL` | No |
 
 Keep the client secret out of version control. Pass it with `TF_VAR_sigma_client_secret` or `SIGMA_CLIENT_SECRET`, or read it from your secrets manager.
 
@@ -37,6 +39,26 @@ Keep the client secret out of version control. Pass it with `TF_VAR_sigma_client
 One provider block targets one organization. To manage more than one organization, define [provider aliases](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations).
 
 The provider sends requests only to the host in `base_url`, over HTTPS, and refuses redirects to other hosts.
+
+## Manage child tenants
+
+A parent organization can manage a child tenant with its own credentials. Set `tenant_id` to the tenant's organization ID. The provider exchanges the parent token for one that acts as the tenant's admin (see [Impersonate users for API calls](https://help.sigmacomputing.com/docs/impersonate-users#impersonate-users-for-api-calls)), and every resource and data source in that provider block then targets the tenant. The credentials must belong to a parent-organization user with the **Admin** account type.
+
+```terraform
+provider "sigma" {
+  alias     = "customer_02"
+  tenant_id = "00000000-0000-0000-0000-000000000000"
+}
+
+resource "sigma_team" "analysts" {
+  provider = sigma.customer_02
+  name     = "Analysts"
+}
+```
+
+Use one provider alias per tenant. Terraform configures providers before it plans resources, so `tenant_id` must be a literal or a variable. It can't come from a `sigma_tenant` created in the same run.
+
+If the tenant is hosted in a different region from the parent, set `tenant_base_url` to the tenant's API base URL. The provider still requests tokens from `base_url` and sends API calls to `tenant_base_url`.
 
 ## Rate limits
 

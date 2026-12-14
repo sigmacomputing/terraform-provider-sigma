@@ -63,9 +63,11 @@ func (p *SigmaProvider) Metadata(_ context.Context, _ provider.MetadataRequest, 
 
 // providerModel mirrors the provider schema for Configure().
 type providerModel struct {
-	BaseURL      types.String `tfsdk:"base_url"`
-	ClientID     types.String `tfsdk:"client_id"`
-	ClientSecret types.String `tfsdk:"client_secret"`
+	BaseURL       types.String `tfsdk:"base_url"`
+	ClientID      types.String `tfsdk:"client_id"`
+	ClientSecret  types.String `tfsdk:"client_secret"`
+	TenantID      types.String `tfsdk:"tenant_id"`
+	TenantBaseURL types.String `tfsdk:"tenant_base_url"`
 }
 
 func (p *SigmaProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
@@ -85,6 +87,14 @@ func (p *SigmaProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp
 				Sensitive:   true,
 				Description: "OAuth2 client secret. Falls back to SIGMA_CLIENT_SECRET. The provider never logs this value, and provider configuration isn't stored in state.",
 			},
+			"tenant_id": schema.StringAttribute{
+				Optional:    true,
+				Description: "Organization ID of a child tenant to manage with the parent organization's credentials. The provider exchanges the parent token for one that acts as the tenant's admin, so every resource and data source in this provider block targets the tenant. The credentials must belong to a parent-org user with the Admin account type. Falls back to SIGMA_TENANT_ID.",
+			},
+			"tenant_base_url": schema.StringAttribute{
+				Optional:    true,
+				Description: "API base URL for the tenant's region, when it differs from `base_url`. Tokens are still requested from `base_url`. Requires `tenant_id`. Falls back to SIGMA_TENANT_BASE_URL.",
+			},
 		},
 	}
 }
@@ -99,6 +109,8 @@ func (p *SigmaProvider) Configure(ctx context.Context, req provider.ConfigureReq
 	baseURL := stringOrEnv(data.BaseURL, "SIGMA_BASE_URL", client.DefaultBaseURL)
 	clientID := stringOrEnv(data.ClientID, "SIGMA_CLIENT_ID", "")
 	clientSecret := stringOrEnv(data.ClientSecret, "SIGMA_CLIENT_SECRET", "")
+	tenantID := stringOrEnv(data.TenantID, "SIGMA_TENANT_ID", "")
+	tenantBaseURL := stringOrEnv(data.TenantBaseURL, "SIGMA_TENANT_BASE_URL", "")
 
 	if clientID == "" {
 		resp.Diagnostics.AddAttributeError(
@@ -114,15 +126,24 @@ func (p *SigmaProvider) Configure(ctx context.Context, req provider.ConfigureReq
 			"Set the provider attribute `client_secret` or the environment variable SIGMA_CLIENT_SECRET.",
 		)
 	}
+	if tenantBaseURL != "" && tenantID == "" {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("tenant_base_url"),
+			"tenant_base_url requires tenant_id",
+			"Set `tenant_id` (or SIGMA_TENANT_ID) to the child tenant's organization ID, or remove `tenant_base_url`.",
+		)
+	}
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	c, err := client.New(ctx, client.Config{
-		BaseURL:      baseURL,
-		ClientID:     clientID,
-		ClientSecret: clientSecret,
-		UserAgent:    "terraform-provider-sigma/" + p.version,
+		BaseURL:       baseURL,
+		ClientID:      clientID,
+		ClientSecret:  clientSecret,
+		UserAgent:     "terraform-provider-sigma/" + p.version,
+		TenantID:      tenantID,
+		TenantBaseURL: tenantBaseURL,
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("sigma client init failed", err.Error())

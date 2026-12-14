@@ -15,6 +15,9 @@ import (
 // errOffOrigin marks a request refused because it left the API origin; retrying can't help.
 var errOffOrigin = errors.New("sigma: off-origin request")
 
+// errTokenRejected marks a 4xx from a token exchange; retrying can't help.
+var errTokenRejected = errors.New("sigma: token request rejected")
+
 // maxRetryAfter is the longest Retry-After we'll wait out by retrying.
 const maxRetryAfter = time.Minute
 
@@ -66,7 +69,7 @@ func retryPolicy(ctx context.Context, resp *http.Response, err error) (bool, err
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	if errors.Is(err, errOffOrigin) {
+	if errors.Is(err, errOffOrigin) || errors.Is(err, errTokenRejected) {
 		return false, err
 	}
 	// Network error: default heuristic, bounded by the transient budget.
