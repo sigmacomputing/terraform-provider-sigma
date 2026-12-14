@@ -165,6 +165,13 @@ func (r *grantResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	all, err := client.CachedList(r.c, wsGrantsKey(wsID), func() ([]workspaceGrant, error) {
 		return client.ListAllPaged[workspaceGrant](ctx, r.c, "/v2/workspaces/"+client.EscapeID(wsID)+"/grants", url.Values{})
 	})
+	// An archived workspace returns 409 inode_archived: its grants are gone too.
+	if client.IsArchived(err) {
+		resp.Diagnostics.AddWarning("Workspace archived",
+			"Workspace "+wsID+" is archived in Sigma. Removing this grant from state.")
+		resp.State.RemoveResource(ctx)
+		return
+	}
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -203,7 +210,7 @@ func (r *grantResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 	}
 	defer client.InvalidateList(r.c, wsGrantsKey(state.WorkspaceID.ValueString()))
 	url := "/v2/workspaces/" + client.EscapeID(state.WorkspaceID.ValueString()) + "/grants/" + client.EscapeID(state.GrantID.ValueString())
-	if err := r.c.Do(ctx, "DELETE", url, nil, nil); err != nil && !client.IsNotFound(err) {
+	if err := r.c.Do(ctx, "DELETE", url, nil, nil); err != nil && !client.IsNotFound(err) && !client.IsArchived(err) {
 		resp.Diagnostics.AddError("Delete workspace grant failed", err.Error())
 	}
 }

@@ -44,11 +44,13 @@ func (r *teamResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, Description: "Sigma team UUID.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-			"name":        schema.StringAttribute{Required: true, Description: "Team name."},
-			"description": schema.StringAttribute{Optional: true, Computed: true, Description: "Team description."},
-			"visibility":  schema.StringAttribute{Optional: true, Computed: true, Description: "`public` or `private`. Defaults to `private`."},
-			"created_at":  schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-			"updated_at":  schema.StringAttribute{Computed: true},
+			"name": schema.StringAttribute{Required: true, Description: "Team name."},
+			"description": schema.StringAttribute{Optional: true, Computed: true, Description: "Team description.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"visibility": schema.StringAttribute{Optional: true, Computed: true, Description: "`public` or `private`. Defaults to `private`. Leaving it unset keeps the team's current visibility.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"created_at": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"updated_at": schema.StringAttribute{Computed: true},
 		},
 	}
 }
@@ -126,11 +128,12 @@ func (r *teamResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		v := plan.Name.ValueString()
 		body.Name = &v
 	}
-	if plan.Description.ValueString() != state.Description.ValueString() {
+	// Unknown means unset in config: leave Sigma's value alone.
+	if !plan.Description.IsUnknown() && plan.Description.ValueString() != state.Description.ValueString() {
 		v := plan.Description.ValueString()
 		body.Description = &v
 	}
-	if plan.Visibility.ValueString() != state.Visibility.ValueString() {
+	if !plan.Visibility.IsUnknown() && plan.Visibility.ValueString() != state.Visibility.ValueString() {
 		v := plan.Visibility.ValueString()
 		body.Visibility = &v
 	}
