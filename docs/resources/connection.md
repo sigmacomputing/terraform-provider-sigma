@@ -117,6 +117,7 @@ resource "sigma_connection_path_grant" "raw_orders_team_usage" {
 ### Optional
 
 - `catalog_pool_size` (Number) Maximum concurrent queries for catalog workloads. Unset keeps Sigma's current value; removing it later does not reset it.
+- `restore_archived` (Boolean) On create, if an archived connection with this `name` exists (for example, one deleted in the Sigma UI), restore it instead of creating a new one. Restoring keeps the connection ID, so workbooks, data models and grants built on it keep working; its details and settings are replaced from this configuration. If several archived connections share the name, the most recently updated one is restored. Set to `false` to always create a new connection. Defaults to `true`.
 - `result_pool_size` (Number) Maximum concurrent queries for result cache workloads. Unset keeps Sigma's current value; removing it later does not reset it.
 - `schedule_pool_size` (Number) Maximum concurrent queries for scheduled workloads. Unset keeps Sigma's current value; removing it later does not reset it.
 - `timeout_secs` (Number) Default query timeout, in seconds. Unset keeps Sigma's current value; removing it later does not reset it.

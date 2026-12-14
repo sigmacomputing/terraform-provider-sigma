@@ -83,3 +83,19 @@ func TestIsNotFound_NilAndOtherErrors(t *testing.T) {
 		t.Error("IsNotFound on non-APIError should be false")
 	}
 }
+
+func TestIsArchived(t *testing.T) {
+	for code, want := range map[string]bool{
+		"inode_archived":      true, // workspaces, data models
+		"connection_archived": true, // connections and their grants
+		"conflict_request":    false,
+		"":                    false,
+	} {
+		if got := IsArchived(&APIError{Status: 409, Code: code}); got != want {
+			t.Errorf("code %q: got %v, want %v", code, got, want)
+		}
+	}
+	if IsArchived(nil) {
+		t.Error("nil error reported as archived")
+	}
+}

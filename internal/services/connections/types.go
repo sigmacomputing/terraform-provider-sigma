@@ -9,6 +9,7 @@ type connection struct {
 	Type           string     `json:"type"`
 	IsSample       bool       `json:"isSample"`
 	IsAuditLog     bool       `json:"isAuditLog"`
+	IsArchived     bool       `json:"isArchived,omitempty"`
 	UseOauth       bool       `json:"useOauth"`
 	OauthClientID  string     `json:"oauthClientId,omitempty"`
 	OauthJwkSetID  string     `json:"oauthJwkSetId,omitempty"`

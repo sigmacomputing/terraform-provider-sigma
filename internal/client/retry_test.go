@@ -248,8 +248,17 @@ func TestRetryPolicy_PostTransportErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := withRetryState(context.Background(), http.MethodPost)
-			if got, _ := retryPolicy(ctx, nil, tc.err); got != tc.want {
+			got, err := retryPolicy(ctx, nil, tc.err)
+			if got != tc.want {
 				t.Fatalf("retry = %v, want %v", got, tc.want)
+			}
+			if !tc.want {
+				if !errors.Is(err, tc.err) {
+					t.Fatalf("want original transport error preserved, got %v", err)
+				}
+				if !strings.Contains(err.Error(), "check Sigma for the object and use terraform import if it was created before retrying") {
+					t.Fatalf("want recovery guidance, got %v", err)
+				}
 			}
 		})
 	}

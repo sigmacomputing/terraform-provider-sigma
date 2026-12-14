@@ -88,7 +88,7 @@ The groups below match the registry's sections. The [registry docs](https://regi
 | **Connections & Integrations** | `sigma_connection`, `sigma_connection_grant`, `sigma_connection_path_grant`, `sigma_source_swap_policy`, `sigma_storage_integration`, `sigma_api_connector`, `sigma_api_connector_credential`, `sigma_api_connector_grant`, `sigma_jwk_set`, `sigma_jwk_set_key` | `sigma_connection`, `sigma_connections`, `sigma_connection_path`, `sigma_connection_table_columns`, `sigma_storage_integrations`, `sigma_api_connectors`, `sigma_api_connector_credentials` |
 | **Workspaces & Content** | `sigma_workspace`, `sigma_workspace_grant`, `sigma_folder`, `sigma_tag`, `sigma_plugin`, `sigma_shared_template_acceptance` | `sigma_workspaces`, `sigma_workbook`, `sigma_workbooks`, `sigma_tags`, `sigma_tag_workbooks`, `sigma_template`, `sigma_templates`, `sigma_shared_templates`, `sigma_plugins` |
 | **Organization** | `sigma_organization_settings`, `sigma_smtp_settings`, `sigma_allowed_ip`, `sigma_saml_service_provider_certificate` | `sigma_allowed_ips`, `sigma_saml_service_providers` |
-| **Tenants & Deployment** | `sigma_tenant`, `sigma_tenant_deployment_capability`, `sigma_deployment_policy`, `sigma_deployment_policy_file`, `sigma_deployment_policy_tenant` | `sigma_deployment_policy_tenants` |
+| **Tenants & Deployment** | `sigma_tenant`, `sigma_tenant_deployment_capability`, `sigma_deployment_policy`, `sigma_deployment_policy_file`, `sigma_deployment_policy_tenant` | `sigma_tenants`, `sigma_deployment_policy_tenants` |
 
 ## Security tips
 

@@ -90,7 +90,7 @@ func retryPolicy(ctx context.Context, resp *http.Response, err error) (bool, err
 			// failure is safe because no connection was established.
 			var opErr *net.OpError
 			if !errors.As(err, &opErr) || opErr.Op != "dial" {
-				return false, fmt.Errorf("request may have completed; not retrying POST after transport error: %w", err)
+				return false, fmt.Errorf("request may have completed; check Sigma for the object and use terraform import if it was created before retrying; not retrying POST after transport error: %w", err)
 			}
 		}
 		return !spentTransient(ctx), perr
