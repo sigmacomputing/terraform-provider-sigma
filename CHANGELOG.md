@@ -8,7 +8,7 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Provider: new `tenant_id` and `tenant_base_url` (or `SIGMA_TENANT_ID` and `SIGMA_TENANT_BASE_URL`). With `tenant_id` set, a provider block manages that child tenant with the parent organization's credentials, acting as the tenant's admin. Use one provider alias per tenant. `tenant_base_url` sends API calls to a tenant in another region. See "Manage child tenants" in the provider docs.
+- Provider: new `tenant_id` and `tenant_base_url` (or `SIGMA_TENANT_ID` and `SIGMA_TENANT_BASE_URL`). With `tenant_id` set, a provider block manages that child tenant with the parent organization's credentials, acting as the tenant's admin. Use one provider alias per tenant. `tenant_base_url` sends API calls to a tenant in another region. `data.sigma_connection_path` doesn't work in a tenant provider block, because Sigma rejects impersonated tokens there. See "Manage child tenants" in the provider docs.
 - `sigma_connection`: new `restore_archived`, default `true`. On create, if an archived connection with the same name exists, the provider restores it instead of creating a new one. It keeps its ID, so workbooks, data models and grants built on it keep working, and its details and settings are replaced from your configuration. This covers re-applying after a connection is deleted in the UI, and destroying and re-creating a connection. Set `restore_archived = false` to always create a new connection.
 - `data.sigma_tenants`: lists the tenant organizations under this organization, with an optional `search` on name, slug or creator. Each entry has `id`, `name`, `slug`, `parent_org_id`, `tenant_cloud_provider`, `tenant_region`, `tenant_api_url`, `created_at` and `updated_at`.
 

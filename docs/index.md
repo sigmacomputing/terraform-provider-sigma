@@ -91,7 +91,7 @@ Keep in mind:
 
 - Changes are made as the tenant's built-in admin user (`TenantAdminRobot`), not as the user who owns the credentials.
 - Manage parent-only objects, such as `sigma_tenant`, deployment policies and tenant user attribute assignments, with the parent provider block, not a tenant alias.
-- Sigma doesn't accept impersonated tokens on a few endpoints, such as workbook and report exports. See [Unsupported API endpoints](https://help.sigmacomputing.com/docs/impersonate-users#unsupported-api-endpoints).
+- Sigma doesn't accept impersonated tokens on some endpoints. See [Unsupported API endpoints](https://help.sigmacomputing.com/docs/impersonate-users#unsupported-api-endpoints). Listing connection paths is also rejected (`Cannot allow operation from an impersonation context`), so `data.sigma_connection_path` doesn't work in a tenant provider block.
 
 ## Rate limits
 
