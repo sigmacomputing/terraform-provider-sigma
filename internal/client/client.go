@@ -41,6 +41,10 @@ type Config struct {
 	ClientID     string
 	ClientSecret string
 	UserAgent    string
+	// TenantID, when set, exchanges the parent's token for the tenant admin's.
+	TenantID string
+	// TenantBaseURL is the tenant's regional API base when it differs from BaseURL.
+	TenantBaseURL string
 }
 
 // Client is the shared HTTP client for all Sigma API calls. Safe for concurrent
@@ -110,6 +114,34 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 	}
 	tokCtx := context.WithValue(context.Background(), oauth2.HTTPClient, &http.Client{Transport: pooled, Timeout: 30 * time.Second, CheckRedirect: sameHost})
 	tokSrc := newTokenSource(tokCtx, base, cfg.ClientID, cfg.ClientSecret)
+	if cfg.TenantID != "" {
+		tokSrc = newTenantTokenSource(tokCtx, base+"/v2/auth/token", cfg.ClientID, cfg.ClientSecret, cfg.TenantID, tokSrc)
+	}
+
+	// API calls go to the tenant's regional base when given; tokens still come from the parent.
+	apiBase, apiURL := base, baseURL
+	if t := strings.TrimRight(cfg.TenantBaseURL, "/"); t != "" {
+		if cfg.TenantID == "" {
+			return nil, fmt.Errorf("sigma: tenant_base_url requires tenant_id")
+		}
+		u, err := url.Parse(t)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("sigma: invalid tenant_base_url %q", t)
+		}
+		if u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname())) {
+			return nil, fmt.Errorf("sigma: tenant_base_url must use https, got %q", t)
+		}
+		apiBase, apiURL = t, u
+	}
+	apiSameHost := func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != apiURL.Scheme || req.URL.Host != apiURL.Host {
+			return fmt.Errorf("%w: refusing redirect to %s://%s", errOffOrigin, req.URL.Scheme, req.URL.Host)
+		}
+		if len(via) >= 10 {
+			return fmt.Errorf("sigma: stopped after 10 redirects")
+		}
+		return nil
+	}
 
 	rc.RetryMax = maxRetries
 	rc.RetryWaitMin = retryWaitMin
@@ -117,12 +149,12 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 	applyRetryPolicy(rc)
 	rc.Logger = nil // wire logging goes through tflog from Do()
 	throttled := &throttleTransport{t: &throttle{}, base: pooled}
-	rc.HTTPClient.Transport = &authTransport{src: tokSrc, base: throttled, scheme: baseURL.Scheme, host: baseURL.Host}
+	rc.HTTPClient.Transport = &authTransport{src: tokSrc, base: throttled, scheme: apiURL.Scheme, host: apiURL.Host}
 	rc.HTTPClient.Timeout = 5 * time.Minute
-	rc.HTTPClient.CheckRedirect = sameHost
+	rc.HTTPClient.CheckRedirect = apiSameHost
 
 	return &Client{
-		base:   base,
+		base:   apiBase,
 		http:   rc,
 		ua:     cfg.UserAgent,
 		tokSrc: tokSrc,

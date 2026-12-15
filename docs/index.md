@@ -54,6 +54,8 @@ Set each value in the provider block or with an environment variable. A value in
 | `client_id` | `SIGMA_CLIENT_ID` | Yes |
 | `client_secret` | `SIGMA_CLIENT_SECRET` | Yes |
 | `base_url` | `SIGMA_BASE_URL` | No |
+| `tenant_id` | `SIGMA_TENANT_ID` | No |
+| `tenant_base_url` | `SIGMA_TENANT_BASE_URL` | No |
 
 Keep the client secret out of version control. Pass it with `TF_VAR_sigma_client_secret` or `SIGMA_CLIENT_SECRET`, or read it from your secrets manager.
 
@@ -64,6 +66,32 @@ Keep the client secret out of version control. Pass it with `TF_VAR_sigma_client
 One provider block targets one organization. To manage more than one organization, define [provider aliases](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations).
 
 The provider sends requests only to the host in `base_url`, over HTTPS, and refuses redirects to other hosts.
+
+## Manage child tenants
+
+A parent organization can manage a child tenant with its own credentials. Set `tenant_id` to the tenant's organization ID. The provider exchanges the parent token for one that acts as the tenant's admin (see [Impersonate users for API calls](https://help.sigmacomputing.com/docs/impersonate-users#impersonate-users-for-api-calls)), and every resource and data source in that provider block then targets the tenant. The credentials must belong to a parent-organization user with the **Admin** account type.
+
+```terraform
+provider "sigma" {
+  alias     = "customer_02"
+  tenant_id = "00000000-0000-0000-0000-000000000000"
+}
+
+resource "sigma_team" "analysts" {
+  provider = sigma.customer_02
+  name     = "Analysts"
+}
+```
+
+Use one provider alias per tenant. Terraform configures providers before it plans resources, so `tenant_id` must be a literal or a variable. It can't come from a `sigma_tenant` created in the same run; the provider returns an error instead of falling back to the parent organization.
+
+If the tenant is hosted in a different region from the parent, set `tenant_base_url` to the tenant's API base URL (the `tenant_api_url` of the tenant in `data.sigma_tenants`). The provider still requests tokens from `base_url` and sends API calls to `tenant_base_url`.
+
+Keep in mind:
+
+- Changes are made as the tenant's built-in admin user (`TenantAdminRobot`), not as the user who owns the credentials.
+- Manage parent-only objects, such as `sigma_tenant`, deployment policies and tenant user attribute assignments, with the parent provider block, not a tenant alias.
+- Sigma doesn't accept impersonated tokens on some endpoints. See [Unsupported API endpoints](https://help.sigmacomputing.com/docs/impersonate-users#unsupported-api-endpoints). Listing connection paths is also rejected (`Cannot allow operation from an impersonation context`), so `data.sigma_connection_path` doesn't work in a tenant provider block.
 
 ## Rate limits
 
@@ -81,3 +109,5 @@ Some resources store sensitive values in Terraform state, such as `sigma_api_cre
 - `base_url` (String) Sigma API base URL. Defaults to https://api.sigmacomputing.com. Override per region. Falls back to SIGMA_BASE_URL.
 - `client_id` (String) OAuth2 client ID (from Sigma admin → Developer Access). Falls back to SIGMA_CLIENT_ID.
 - `client_secret` (String, Sensitive) OAuth2 client secret. Falls back to SIGMA_CLIENT_SECRET. The provider never logs this value, and provider configuration isn't stored in state.
+- `tenant_base_url` (String) API base URL for the tenant's region, when it differs from `base_url`. Tokens are still requested from `base_url`. Requires `tenant_id`. Falls back to SIGMA_TENANT_BASE_URL.
+- `tenant_id` (String) Organization ID of a child tenant to manage with the parent organization's credentials. The provider exchanges the parent token for one that acts as the tenant's admin, so every resource and data source in this provider block targets the tenant. The credentials must belong to a parent-org user with the Admin account type. Falls back to SIGMA_TENANT_ID.
