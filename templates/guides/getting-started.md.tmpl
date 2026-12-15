@@ -10,7 +10,7 @@ description: |-
 This guide is for anyone who wants to manage a Sigma organization as code. It
 covers authentication, installation, and a first working configuration.
 
-> The provider currently ships **35 resources** and **27 data sources** covering
+> The provider currently ships **35 resources** and **28 data sources** covering
 > identity & access, connections & integrations, workspaces & content, organization
 > settings, and tenants & deployment. See the [provider docs](https://registry.terraform.io/providers/sigmacomputing/sigma/latest/docs) and
 > the [README](https://github.com/sigmacomputing/terraform-provider-sigma#readme) for the full list and per-resource lifecycle notes.
@@ -55,7 +55,7 @@ terraform {
   required_providers {
     sigma = {
       source  = "sigmacomputing/sigma"
-      version = "~> 0.17"
+      version = "~> 0.18"
     }
   }
 }
@@ -83,7 +83,7 @@ terraform {
   required_providers {
     sigma = {
       source  = "sigmacomputing/sigma"
-      version = "~> 0.17"
+      version = "~> 0.18"
     }
   }
 }
