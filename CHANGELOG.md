@@ -6,6 +6,13 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## v0.18.0
+
+### Upgrade notes
+
+- `sigma_connection`: `restore_archived` defaults to `true`. If an archived connection with the same name exists, creating a connection restores it, keeping its ID, instead of making a new one. Set `restore_archived = false` to keep the old behavior.
+- Provider: with the new `tenant_id`, one provider block manages one child tenant. Keep parent-only resources, such as `sigma_tenant` and deployment policies, in a provider block without `tenant_id`.
+
 ### Added
 
 - Provider: new `tenant_id` and `tenant_base_url` (or `SIGMA_TENANT_ID` and `SIGMA_TENANT_BASE_URL`). With `tenant_id` set, a provider block manages that child tenant with the parent organization's credentials, acting as the tenant's admin. Use one provider alias per tenant. `tenant_base_url` sends API calls to a tenant in another region. `data.sigma_connection_path` doesn't work in a tenant provider block, because Sigma rejects impersonated tokens there. See "Manage child tenants" in the provider docs.
