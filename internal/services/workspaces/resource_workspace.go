@@ -102,7 +102,13 @@ func (r *workspaceResource) Read(ctx context.Context, req resource.ReadRequest, 
 	err := r.c.Do(ctx, "GET", "/v2/workspaces/"+client.EscapeID(state.ID.ValueString()), nil, &got)
 	// A deleted workspace is archived; Sigma then returns 409 inode_archived on
 	// GET (not 404). Treat both as "gone" so out-of-band deletion surfaces as drift.
-	if client.IsNotFound(err) || client.IsArchived(err) {
+	if client.IsArchived(err) {
+		resp.Diagnostics.AddWarning("Workspace archived",
+			"Workspace "+state.ID.ValueString()+" is archived in Sigma. Removing it from state.")
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
 	}

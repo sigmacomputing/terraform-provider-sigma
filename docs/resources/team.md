@@ -30,7 +30,7 @@ resource "sigma_team" "analytics" {
 ### Optional
 
 - `description` (String) Team description.
-- `visibility` (String) `public` or `private`. Defaults to `private`.
+- `visibility` (String) `public` or `private`. Defaults to `private`. Leaving it unset keeps the team's current visibility.
 
 ### Read-Only
 

@@ -3,12 +3,12 @@
 page_title: "sigma_folder Resource - terraform-provider-sigma"
 subcategory: "Workspaces & Content"
 description: |-
-  A folder in Sigma's file system. Folders can be nested inside workspaces or other folders via parent_id. Deleting a folder archives it — content is preserved and can be restored.
+  A folder in Sigma's file system. Folders can be nested inside workspaces or other folders via parent_id. Deleting a folder archives it in Sigma rather than removing it permanently. The provider can't restore an archived folder.
 ---
 
 # sigma_folder (Resource)
 
-A folder in Sigma's file system. Folders can be nested inside workspaces or other folders via `parent_id`. Deleting a folder archives it — content is preserved and can be restored.
+A folder in Sigma's file system. Folders can be nested inside workspaces or other folders via `parent_id`. Deleting a folder archives it in Sigma rather than removing it permanently. The provider can't restore an archived folder.
 
 ## Example Usage
 
