@@ -3,12 +3,12 @@
 page_title: "sigma_saml_service_provider_certificate Resource - terraform-provider-sigma"
 subcategory: "Organization"
 description: |-
-  Certificate for a SAML service provider (Beta API; behaviour may change). Sigma generates the key pair; active activates or deactivates it. Composite ID <saml_service_provider_id>:<certificate_id>. Look up service provider IDs with data.sigma_saml_service_providers.
+  Certificate for a SAML service provider. Sigma generates the key pair; active activates or deactivates it. Composite ID <saml_service_provider_id>:<certificate_id>. Look up service provider IDs with data.sigma_saml_service_providers.
 ---
 
 # sigma_saml_service_provider_certificate (Resource)
 
-Certificate for a SAML service provider (Beta API; behaviour may change). Sigma generates the key pair; `active` activates or deactivates it. Composite ID `<saml_service_provider_id>:<certificate_id>`. Look up service provider IDs with data.sigma_saml_service_providers.
+Certificate for a SAML service provider. Sigma generates the key pair; `active` activates or deactivates it. Composite ID `<saml_service_provider_id>:<certificate_id>`. Look up service provider IDs with data.sigma_saml_service_providers.
 
 ## Example Usage
 
@@ -30,7 +30,7 @@ resource "sigma_saml_service_provider_certificate" "signing" {
 
 - `purpose` (String) `signing` or `encryption`.
 - `saml_service_provider_id` (String)
-- `valid_for_days` (Number) Certificate lifetime in days, used only at creation. Not returned by Sigma, so changing it later has no effect; use `terraform apply -replace` to reissue.
+- `valid_for_days` (Number) Certificate lifetime in days (1–3650), used only at creation. Not returned by Sigma, so changing it later has no effect; use `terraform apply -replace` to reissue.
 
 ### Optional
 
