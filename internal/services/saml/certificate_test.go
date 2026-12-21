@@ -3,6 +3,7 @@ package saml_test
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -10,7 +11,7 @@ import (
 	"github.com/sigmacomputing/terraform-provider-sigma/internal/acctest"
 )
 
-// Gated on SIGMA_TEST_SAML_SP_ID — needs an org with a SAML service provider (Beta API).
+// Gated on SIGMA_TEST_SAML_SP_ID — needs an org with a SAML service provider.
 func TestAccSAMLServiceProviderCertificate_basic(t *testing.T) {
 	spID := os.Getenv("SIGMA_TEST_SAML_SP_ID")
 	if spID == "" {
@@ -52,4 +53,28 @@ resource "sigma_saml_service_provider_certificate" "test" {
 			},
 		},
 	})
+}
+
+func TestSAMLServiceProviderCertificate_ValidForDaysRange(t *testing.T) {
+	for _, days := range []int{0, 3651} {
+		resource.UnitTest(t, resource.TestCase{
+			ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+			Steps: []resource.TestStep{{
+				Config: fmt.Sprintf(`
+provider "sigma" {
+  client_id     = "x"
+  client_secret = "y"
+}
+
+resource "sigma_saml_service_provider_certificate" "test" {
+  saml_service_provider_id = "sp"
+  purpose                  = "signing"
+  valid_for_days           = %d
+}
+`, days),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Must be between 1 and 3650`),
+			}},
+		})
+	}
 }

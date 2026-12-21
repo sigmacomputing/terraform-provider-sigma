@@ -34,7 +34,7 @@ func (d *serviceProvidersDataSource) Metadata(_ context.Context, req datasource.
 
 func (d *serviceProvidersDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Lists SAML service provider IDs for the organization (Beta API). Service providers are read-only; manage their certificates with sigma_saml_service_provider_certificate.",
+		Description: "Lists SAML service provider IDs for the organization. Service providers are read-only; manage their certificates with sigma_saml_service_provider_certificate.",
 		Attributes: map[string]schema.Attribute{
 			"ids": schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "SAML service provider IDs."},
 		},

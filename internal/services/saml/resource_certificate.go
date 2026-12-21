@@ -1,4 +1,4 @@
-// Package saml implements sigma_saml_service_provider_certificate (Beta API).
+// Package saml implements sigma_saml_service_provider_certificate.
 package saml
 
 import (
@@ -18,9 +18,10 @@ import (
 )
 
 var (
-	_ resource.Resource                = (*certificateResource)(nil)
-	_ resource.ResourceWithConfigure   = (*certificateResource)(nil)
-	_ resource.ResourceWithImportState = (*certificateResource)(nil)
+	_ resource.Resource                   = (*certificateResource)(nil)
+	_ resource.ResourceWithConfigure      = (*certificateResource)(nil)
+	_ resource.ResourceWithImportState    = (*certificateResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*certificateResource)(nil)
 )
 
 func NewCertificateResource() resource.Resource { return &certificateResource{} }
@@ -66,9 +67,21 @@ func (r *certificateResource) Metadata(_ context.Context, req resource.MetadataR
 	resp.TypeName = req.ProviderTypeName + "_saml_service_provider_certificate"
 }
 
+func (r *certificateResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var days types.Int64
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("valid_for_days"), &days)...)
+	if days.IsNull() || days.IsUnknown() {
+		return
+	}
+	if v := days.ValueInt64(); v < 1 || v > 3650 {
+		resp.Diagnostics.AddAttributeError(path.Root("valid_for_days"), "Invalid valid_for_days",
+			fmt.Sprintf("Must be between 1 and 3650, got %d.", v))
+	}
+}
+
 func (r *certificateResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Certificate for a SAML service provider (Beta API; behaviour may change). Sigma generates the key pair; `active` activates or deactivates it. Composite ID `<saml_service_provider_id>:<certificate_id>`. Look up service provider IDs with data.sigma_saml_service_providers.",
+		Description: "Certificate for a SAML service provider. Sigma generates the key pair; `active` activates or deactivates it. Composite ID `<saml_service_provider_id>:<certificate_id>`. Look up service provider IDs with data.sigma_saml_service_providers.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"saml_service_provider_id": schema.StringAttribute{Required: true,
@@ -77,7 +90,7 @@ func (r *certificateResource) Schema(_ context.Context, _ resource.SchemaRequest
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 				Description:   "`signing` or `encryption`."},
 			"valid_for_days": schema.Int64Attribute{Required: true,
-				Description: "Certificate lifetime in days, used only at creation. Not returned by Sigma, so changing it later has no effect; use `terraform apply -replace` to reissue."},
+				Description: "Certificate lifetime in days (1–3650), used only at creation. Not returned by Sigma, so changing it later has no effect; use `terraform apply -replace` to reissue."},
 			"active": schema.BoolAttribute{Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 				Description:   "Whether the certificate is active. Defaults to the server state (new certificates are created inactive)."},

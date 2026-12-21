@@ -6,6 +6,10 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- `sigma_saml_service_provider_certificate` and `data.sigma_saml_service_providers` are no longer marked Beta; Sigma's SAML service provider API is GA. `valid_for_days` is now checked at plan time (1–3650).
+
 ## v0.18.0
 
 ### Upgrade notes

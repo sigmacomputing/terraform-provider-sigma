@@ -3,12 +3,12 @@
 page_title: "sigma_saml_service_providers Data Source - terraform-provider-sigma"
 subcategory: "Organization"
 description: |-
-  Lists SAML service provider IDs for the organization (Beta API). Service providers are read-only; manage their certificates with sigma_saml_service_provider_certificate.
+  Lists SAML service provider IDs for the organization. Service providers are read-only; manage their certificates with sigma_saml_service_provider_certificate.
 ---
 
 # sigma_saml_service_providers (Data Source)
 
-Lists SAML service provider IDs for the organization (Beta API). Service providers are read-only; manage their certificates with sigma_saml_service_provider_certificate.
+Lists SAML service provider IDs for the organization. Service providers are read-only; manage their certificates with sigma_saml_service_provider_certificate.
 
 ## Example Usage
 
