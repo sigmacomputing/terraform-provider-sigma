@@ -207,6 +207,7 @@ func (p *SigmaProvider) Resources(_ context.Context) []func() resource.Resource 
 		apiconnectors.NewConnectorGrantResource,
 		plugins.NewResource,
 		orgsettings.NewResource,
+		orgsettings.NewAIBudgetAssignmentResource,
 		deploymentpolicies.NewResource,
 		deploymentpolicies.NewFileResource,
 		deploymentpolicies.NewTenantResource,
