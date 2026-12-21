@@ -6,6 +6,10 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- `sigma_ai_budget_assignment` resource: assign a monthly AI budget to a member, team or account type (`/v2/organizations/settings/aiBudgets/assignments`, now GA). Changing `monthly_budget_cents` updates in place; import by assignment ID.
+
 ## v0.18.0
 
 ### Upgrade notes
