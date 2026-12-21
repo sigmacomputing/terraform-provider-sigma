@@ -240,7 +240,8 @@ func TestAIBudgetAssignment_Validation(t *testing.T) {
 	cases := map[string]struct{ body, err string }{
 		"none":       {`monthly_budget_cents = 1`, `exactly one of member_id`},
 		"two":        {"member_id = \"u\"\n  team_id = \"t\"\n  monthly_budget_cents = 1", `exactly one of member_id`},
-		"zero cents": {"member_id = \"u\"\n  monthly_budget_cents = 0", `at least 1`},
+		"zero cents": {"member_id = \"u\"\n  monthly_budget_cents = 0", `Must be from 1 to`},
+		"too many":   {"member_id = \"u\"\n  monthly_budget_cents = 1844674407371", `Must be from 1 to`},
 		"bad pos":    {"team_id = \"t\"\n  team_position = \"middle\"\n  monthly_budget_cents = 1", "`first` or `last`"},
 		"pos member": {"member_id = \"u\"\n  team_position = \"first\"\n  monthly_budget_cents = 1", `only applies to team`},
 	}

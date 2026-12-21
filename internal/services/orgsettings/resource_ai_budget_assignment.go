@@ -21,7 +21,10 @@ var (
 	_ resource.ResourceWithValidateConfig = (*aiBudgetAssignmentResource)(nil)
 )
 
-const aiBudgetAssignmentsPath = "/v2/organizations/settings/aiBudgets/assignments"
+const (
+	aiBudgetAssignmentsPath = "/v2/organizations/settings/aiBudgets/assignments"
+	maxMonthlyBudgetCents   = 1844674407370
+)
 
 func NewAIBudgetAssignmentResource() resource.Resource { return &aiBudgetAssignmentResource{} }
 
@@ -75,7 +78,8 @@ func (r *aiBudgetAssignmentResource) Schema(_ context.Context, _ resource.Schema
 	resp.Schema = schema.Schema{
 		Description: "Monthly AI budget assigned to a member, team or account type. Set exactly one of `member_id`, `team_id` or `account_type_id`. " +
 			"A member's budget comes from the most specific assignment: member, then team (highest precedence wins), then account type, then the organization default. " +
-			"Sigma keeps one assignment per assignee, so creating this resource replaces any budget the assignee already has. Sigma enforces a tight hourly quota on this API, so the provider lists assignments once per run; a 429 means wait and re-run. Import by assignment ID.",
+			"Sigma keeps one assignment per assignee, so creating this resource replaces any budget the assignee already has; declare each assignee once, since two resources for the same assignee share one assignment and destroying either removes it. " +
+			"Sigma enforces a tight hourly quota on this API, so the provider lists assignments once per run; a 429 can block further calls for up to an hour. Import by assignment ID.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: computed, Description: "Budget assignment ID."},
 			"member_id": schema.StringAttribute{Optional: true, PlanModifiers: replace,
@@ -85,7 +89,7 @@ func (r *aiBudgetAssignmentResource) Schema(_ context.Context, _ resource.Schema
 			"account_type_id": schema.StringAttribute{Optional: true, PlanModifiers: replace,
 				Description: "Account type ID whose users get the budget."},
 			"monthly_budget_cents": schema.Int64Attribute{Required: true,
-				Description: "Monthly AI spend limit per person, in US cents (2550 = $25.50). Must be at least 1."},
+				Description: "Monthly AI spend limit per person, in US cents (2550 = $25.50). From 1 to 1844674407370."},
 			"team_position": schema.StringAttribute{Optional: true, PlanModifiers: replace,
 				Description: "Team assignments only: `first` (highest precedence) or `last` (lowest). Sent only at creation and not read back; reorder teams in Sigma afterwards."},
 			"team_precedence": schema.StringAttribute{Computed: true,
@@ -124,9 +128,9 @@ func (r *aiBudgetAssignmentResource) ValidateConfig(ctx context.Context, req res
 				"team_position only applies to team assignments (team_id).")
 		}
 	}
-	if !m.MonthlyBudgetCents.IsNull() && !m.MonthlyBudgetCents.IsUnknown() && m.MonthlyBudgetCents.ValueInt64() < 1 {
+	if c := m.MonthlyBudgetCents; !c.IsNull() && !c.IsUnknown() && (c.ValueInt64() < 1 || c.ValueInt64() > maxMonthlyBudgetCents) {
 		resp.Diagnostics.AddAttributeError(path.Root("monthly_budget_cents"), "Invalid monthly_budget_cents",
-			"Must be at least 1.")
+			fmt.Sprintf("Must be from 1 to %d.", int64(maxMonthlyBudgetCents)))
 	}
 }
 

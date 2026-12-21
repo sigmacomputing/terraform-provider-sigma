@@ -3,12 +3,12 @@
 page_title: "sigma_ai_budget_assignment Resource - terraform-provider-sigma"
 subcategory: "Organization"
 description: |-
-  Monthly AI budget assigned to a member, team or account type. Set exactly one of member_id, team_id or account_type_id. A member's budget comes from the most specific assignment: member, then team (highest precedence wins), then account type, then the organization default. Sigma keeps one assignment per assignee, so creating this resource replaces any budget the assignee already has. Sigma enforces a tight hourly quota on this API, so the provider lists assignments once per run; a 429 means wait and re-run. Import by assignment ID.
+  Monthly AI budget assigned to a member, team or account type. Set exactly one of member_id, team_id or account_type_id. A member's budget comes from the most specific assignment: member, then team (highest precedence wins), then account type, then the organization default. Sigma keeps one assignment per assignee, so creating this resource replaces any budget the assignee already has; declare each assignee once, since two resources for the same assignee share one assignment and destroying either removes it. Sigma enforces a tight hourly quota on this API, so the provider lists assignments once per run; a 429 can block further calls for up to an hour. Import by assignment ID.
 ---
 
 # sigma_ai_budget_assignment (Resource)
 
-Monthly AI budget assigned to a member, team or account type. Set exactly one of `member_id`, `team_id` or `account_type_id`. A member's budget comes from the most specific assignment: member, then team (highest precedence wins), then account type, then the organization default. Sigma keeps one assignment per assignee, so creating this resource replaces any budget the assignee already has. Sigma enforces a tight hourly quota on this API, so the provider lists assignments once per run; a 429 means wait and re-run. Import by assignment ID.
+Monthly AI budget assigned to a member, team or account type. Set exactly one of `member_id`, `team_id` or `account_type_id`. A member's budget comes from the most specific assignment: member, then team (highest precedence wins), then account type, then the organization default. Sigma keeps one assignment per assignee, so creating this resource replaces any budget the assignee already has; declare each assignee once, since two resources for the same assignee share one assignment and destroying either removes it. Sigma enforces a tight hourly quota on this API, so the provider lists assignments once per run; a 429 can block further calls for up to an hour. Import by assignment ID.
 
 ## Example Usage
 
@@ -32,7 +32,7 @@ resource "sigma_ai_budget_assignment" "data_team" {
 
 ### Required
 
-- `monthly_budget_cents` (Number) Monthly AI spend limit per person, in US cents (2550 = $25.50). Must be at least 1.
+- `monthly_budget_cents` (Number) Monthly AI spend limit per person, in US cents (2550 = $25.50). From 1 to 1844674407370.
 
 ### Optional
 
